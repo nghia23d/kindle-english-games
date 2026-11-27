@@ -1,7 +1,8 @@
 -- Update logic without UI (tested on the Mac with a fake HTTP layer, see test_update.lua).
 -- The games are published to a public GitHub repo by ~/kindle/src/ota/release.sh: manifest.json + manifest.sig + the files,
--- served at <base url>/<package name>/<relpath>.
--- manifest.json: { n, version, notes, packages = { { name, base, files = { [relpath] = { md5, size } } } } }
+-- served at <base url>/<package name>/<relpath>. Each version is also tagged (ref "v5"): the manifest is read from
+-- the branch, the files from its tag, so a manifest and its files always match.
+-- manifest.json: { n, ref, version, notes, packages = { { name, base, files = { [relpath] = { md5, size } } } } }
 --   base "plugins" = the folder holding KOReader's plugins; any other base is an absolute folder.
 -- manifest.sig = HMAC-SHA256 of manifest.json with the secret in ota_key (only on the Mac and the Kindle, never in the repo),
 -- so only what was signed on the Mac gets installed, whatever network the Kindle is on.
@@ -14,11 +15,11 @@ U.REPO = "nghia23d/kindle-english-games"
 function U:new(o) return setmetatable(o or {}, self) end
 
 -- Device helpers (tests replace these).
-function U.http_get(url, sink, headers)
+function U.http_get(url, sink)
     local http = require("socket.http") -- https:// goes through luasec, as in KOReader's own Wikipedia lookups
     local socketutil = require("socketutil")
     socketutil:set_timeout(10, 120) -- give up fast when offline; big data files still have 2 minutes
-    local ok, code = http.request{ url = url, sink = sink(), headers = headers }
+    local ok, code = http.request{ url = url, sink = sink() }
     socketutil:reset_timeout()
     if ok ~= 1 or code ~= 200 then return nil, type(code) == "number" and "HTTP " .. code or tostring(code) end
     return true
@@ -55,24 +56,14 @@ local function rmtree(path)
     end
 end
 
--- The newest commit, so the manifest and every file come from the same push
--- (branch links can lag a few minutes behind a push). nil when GitHub's API can't be reached.
-function U:latestCommit()
-    local t = {}
-    if not U.http_get("https://api.github.com/repos/" .. U.REPO .. "/commits/main", U.sink_table(t),
-            { accept = "application/vnd.github.sha" }) then return nil end
-    local sha = table.concat(t):match("^(%x+)%s*$")
-    return sha and #sha == 40 and sha or nil
-end
-
 -- Where to download from, in order: GitHub, a mirror of it (in case GitHub's file server is blocked),
 -- then the Mac at home from source.txt (written by the cable installer), a rescue path only.
+-- "%s" is the branch or tag (GitHub's API is not used: shared networks run out of its 60 calls an hour).
 function U:sources()
-    local sha = self:latestCommit()
-    local out = sha and {
-        "https://raw.githubusercontent.com/" .. U.REPO .. "/" .. sha,
-        "https://cdn.jsdelivr.net/gh/" .. U.REPO .. "@" .. sha,
-    } or { "https://raw.githubusercontent.com/" .. U.REPO .. "/main" }
+    local out = {
+        "https://raw.githubusercontent.com/" .. U.REPO .. "/%s",
+        "https://cdn.jsdelivr.net/gh/" .. U.REPO .. "@%s",
+    }
     for line in (read(self.dir .. "/source.txt") or ""):gmatch("[^\r\n]+") do
         local url = line:gsub("%s+", ""):gsub("/$", "")
         if url ~= "" then table.insert(out, url) end
@@ -84,7 +75,8 @@ function U:fetchManifest()
     local key = (read(self.dir .. "/ota_key") or ""):match("%x+")
     if not key then return nil, "thiếu tệp ota_key" end
     local first
-    for _, base in ipairs(self:sources()) do
+    for _, src in ipairs(self:sources()) do
+        local base = src:gsub("%%s", "main")
         local body, sig = {}, {}
         local ok, err = U.http_get(base .. "/manifest.json", U.sink_table(body))
         if ok then ok, err = U.http_get(base .. "/manifest.sig", U.sink_table(sig)) end
@@ -95,7 +87,8 @@ function U:fetchManifest()
         if ok then
             local okj, m = pcall(U.decode, body)
             if okj and type(m) == "table" and type(m.packages) == "table" then
-                self.base = base
+                local ref = type(m.ref) == "string" and m.ref:match("^[%w._-]+$") or "main" -- older manifests have no tag
+                self.base = src:gsub("%%s", ref)
                 return m
             end
             err = "manifest.json không hợp lệ"
