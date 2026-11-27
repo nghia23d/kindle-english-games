@@ -448,21 +448,32 @@ function BattleScreen:onAnswer(choice)
         self.line = boss.name .. ': "' .. pick(boss.rage) .. '"'
             .. (r.healed > 0 and string.format("  (Bạn hồi %d máu)", r.healed) or "")
             .. (g:isRage() and "  HIỆP CUỐI: sai mất 2 máu!" or "")
-        return self:render(self:stageTitle(), nil, function() self:showMap() end,
+        self:render(self:stageTitle(), nil, function() self:showMap() end,
             { self:bossCard(self.layout.art, false, string.format("XONG HIỆP %d!", g.round - 1)) },
             self:buttons({ { { text = string.format("VÀO HIỆP %d  ▶", g.round), height = px(80), font_size = 23,
-                callback = function() self:showQuestion("flashui") end } } }), "flashui")
+                callback = function() if not self.answer_lock then self:showQuestion("flashui") end end } } }), "flashui")
+        return self:lockTaps()
     end
     -- a wrong answer: the verdict sits in the boss card; the other options, a tip and an example only on request
-    local row = { { text = "CÂU TIẾP THEO  ▶", height = px(80), font_size = 22, callback = function() self:showQuestion() end } }
+    local row = { { text = "CÂU TIẾP THEO  ▶", height = px(80), font_size = 22,
+        callback = function() if not self.answer_lock then self:showQuestion() end end } }
     if cur.more and cur.more ~= "" then
         table.insert(row, 1, { text = "GIẢI THÍCH THÊM", height = px(80), font_size = 22,
-            callback = function() UIManager:show(InfoMessage:new{ text = cur.more }) end })
+            callback = function() if not self.answer_lock then UIManager:show(InfoMessage:new{ text = cur.more }) end end })
     end
     self:render(self:stageTitle(), nil, function() self:showMap() end, {
         self:bossCard(120, true, verdict, not self.layout.answer_quip),
         self:answerCard(cur, r.right, choice),
     }, self:buttons({ row }))
+    self:lockTaps() -- a double tap on the answer must not skip the explanation
+end
+
+-- After a screen change, taps are ignored for a moment (the e-ink screen is slow, a second tap lands on the new screen).
+function BattleScreen:lockTaps()
+    self.answer_lock = true
+    self.lock_id = (self.lock_id or 0) + 1
+    local id = self.lock_id
+    UIManager:scheduleIn(0.6, function() if self.lock_id == id then self.answer_lock = false end end)
 end
 
 -- Question recap with the right answer and the Vietnamese explanation (fixed sizes from self.layout).

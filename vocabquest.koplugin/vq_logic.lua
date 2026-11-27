@@ -12,7 +12,8 @@ L.MASTERED = 5                        -- box from which a word counts as mastere
 L.LESSON = 5                          -- new words per lesson
 L.MATCH = 4                           -- pairs in the matching game (fewer taps on e-ink)
 L.COMMON = 25                         -- words per "Từ thông dụng" chặng
-L.GOAL = 20                           -- new words a day: the minimum the user asked for, more lessons can follow
+L.GOAL = 20                           -- new words a day, as the user asked; more lessons can always follow
+L.EASE = { { 150, 5 }, { 80, 10 } }    -- words overdue from earlier days -> a smaller new-word goal that day, to catch up
 L.REVIEW_MIN, L.REVIEW_MAX = 5, 10    -- due reviews mixed into one lesson, keeping lessons short
 L.REVIEW_SESSION = 20                 -- reviews in a review-only lesson (20 new words a day need many reviews to stick)
 L.REVIEW_DAY = 120                    -- part of the daily goal: due reviews, up to this many a day
@@ -59,6 +60,21 @@ local function today_rec(st, today)
 end
 L.today_rec = today_rec
 
+-- Today's new-word goal, set at the day's first look: L.GOAL, or less while many words are overdue from earlier days
+-- (20 new words a day on top of a pile of reviews makes the pile grow). More lessons are always possible.
+function L.goal(st, today)
+    local t = today_rec(st, today)
+    if not t.goal then
+        local overdue = 0
+        for _, s in pairs(st.words) do if s.d < today then overdue = overdue + 1 end end
+        t.goal, t.overdue = L.GOAL, overdue
+        for _, e in ipairs(L.EASE) do
+            if overdue >= e[1] then t.goal = e[2]; break end
+        end
+    end
+    return t.goal
+end
+
 -- First activity of a day moves the streak. Returns the gap in days since the last study day (nil on first ever).
 function L.touch(st, today)
     if st.last == today then return 0 end
@@ -103,6 +119,14 @@ function L.overlap(a, b)
     local sa = senses(a)
     for s in pairs(senses(b)) do if sa[s] then return true end end
     return false
+end
+
+-- Words that look alike (intense / intensive, bare / barely) are also taught in different lessons.
+function L.lookalike(a, b)
+    a, b = a:lower(), b:lower()
+    if #a < 4 or #b < 4 then return false end
+    if a:find(b, 1, true) == 1 or b:find(a, 1, true) == 1 then return true end
+    return #a >= 5 and #b >= 5 and a:sub(1, 5) == b:sub(1, 5)
 end
 
 ---- the journey ------------------------------------------------------------------------------------------
@@ -256,8 +280,10 @@ function L.lessons(m)
         for _ = 1, math.floor(n / k) + (j <= n % k and 1 or 0) do ls[#ls + 1] = m.words[i]; i = i + 1 end
         out[j] = ls
     end
-    local function clash(ls, c, but) -- c means the same as a word of lesson ls (other than `but`)
-        for _, x in ipairs(ls) do if x ~= c and x ~= but and L.overlap(x.vi, c.vi) then return true end end
+    local function clash(ls, c, but) -- c means or looks like a word of lesson ls (other than `but`)
+        for _, x in ipairs(ls) do
+            if x ~= c and x ~= but and (L.overlap(x.vi, c.vi) or L.lookalike(x.w, c.w)) then return true end
+        end
         return false
     end
     for a, ls in ipairs(out) do
@@ -343,8 +369,17 @@ local function word_options(card, dest, all, rng)
     return opts
 end
 
+-- Better wrong options for the fill-the-blank questions, when the plugin ships them (vq_cloze.lua):
+-- { [headword] = { c1 = { 3 options for cz }, c2 = { 3 options for ex2 with its bold word blanked } } }.
+function L.use_cloze(all, cloze)
+    for _, c in ipairs(all) do
+        local d = cloze[c.w]
+        if d then c.cz_o, c.ex2_o = d.c1 or c.cz_o, d.c2 end
+    end
+end
+
 -- kind: "new" (a new word: guess the meaning of the bold word in ex), "meaning" (the same with ex2),
--- "vi2en" (the Vietnamese meaning: pick the English word),
+-- "vi2en" (the Vietnamese meaning: pick the English word), "cloze2" (fill the blank of ex2, its bold word removed),
 -- "cloze" (fill the blank of cz, English only: the translation comes after), "cloze_vi" (the same with the translation
 -- shown, kept for old saved steps), "recall" (ex2 with the word in bold, no options: say whether you remember it).
 -- Returns { kind, card, text, hint, options, answer }.
@@ -362,7 +397,13 @@ function L.question(card, kind, dest, all, rng)
     elseif kind == "vi2en" then
         q.text = card.vi
         opts = word_options(card, dest, all, rng)
+    elseif kind == "cloze2" and card.ex2_o then
+        local answer = card.ex2:match("%*(.-)%*")
+        q.text = card.ex2:gsub("%*(.-)%*", "___", 1)
+        q.blank = answer
+        opts = { answer, card.ex2_o[1], card.ex2_o[2], card.ex2_o[3] }
     else
+        if kind == "cloze2" then q.kind = "cloze" end -- no options for the second sentence: the first one
         q.text = card.cz
         q.hint = kind == "cloze_vi" and card.cz_vi or nil
         opts = { card.cz_a, card.cz_o[1], card.cz_o[2], card.cz_o[3] }
@@ -377,12 +418,15 @@ end
 -- Review question kind by box: fill-the-blank for fresh words; then both directions (meaning of the English word,
 -- English word for the meaning) and fill-the-blank; a self-rated recall card only in box 3, so a word never reaches
 -- the long waits on its own say-so.
-local KINDS = { "meaning", "cloze", "vi2en" }
-function L.review_kind(box, rng)
+local KINDS = { "meaning", "cloze", "vi2en", "cloze2" }
+function L.review_kind(box, rng, last)
     rng = rng or math.random
-    if box <= 1 then return "cloze" end
     if box == 3 and rng(4) == 1 then return "recall" end
-    return KINDS[rng(3)]
+    local kinds = {}
+    for _, k in ipairs(KINDS) do -- box 1 skips the fill-the-blank its practice used
+        if k ~= last and not (box <= 1 and k == "cloze") then kinds[#kinds + 1] = k end
+    end
+    return kinds[rng(#kinds)]
 end
 
 -- A missed word is asked again in another sentence than the one it was missed in.
@@ -405,17 +449,20 @@ function L.due(st, today)
     return list
 end
 
--- Reviews still part of today's goal: the due words, up to L.REVIEW_DAY a day.
+-- Reviews still part of today's goal: the words due today (older overdue ones come as extra reviews), up to
+-- L.REVIEW_DAY a day. ndue (all due words) is a cap.
 function L.reviews_left(st, today, ndue)
-    return math.min(ndue, math.max(0, L.REVIEW_DAY - today_rec(st, today).reviewed))
+    local n = 0
+    for _, s in pairs(st.words) do if s.d == today then n = n + 1 end end
+    return math.min(n, ndue, math.max(0, L.REVIEW_DAY - today_rec(st, today).reviewed))
 end
 
 -- Reviews for the next lesson: today's due words spread over the lessons still needed for the day's goal, at most
 -- L.REVIEW_MAX (the rest come as review lessons).
-function L.review_count(st, today, ndue)
+function L.review_count(st, today, ndue) -- every due word can be mixed in, overdue ones too (the goal counts today's)
     local t = today_rec(st, today)
-    local left = math.max(1, math.ceil((L.GOAL - t.learned) / L.LESSON))
-    return math.min(L.reviews_left(st, today, ndue), L.REVIEW_MAX, math.max(L.REVIEW_MIN, math.ceil(ndue / left)))
+    local left = math.max(1, math.ceil((L.goal(st, today) - t.learned) / L.LESSON))
+    return math.min(ndue, L.REVIEW_MAX, math.max(L.REVIEW_MIN, math.ceil(ndue / left)))
 end
 
 -- The steps of lesson k of chặng m: { type = "new" | "q" | "match", w, kind, words, practice }.
@@ -448,7 +495,7 @@ function L.lesson_plan(st, m, k, today, rng)
     local function review()
         r = r + 1
         local w = reviews[r]
-        if w then table.insert(steps, { type = "q", w = w, kind = L.review_kind(st.words[w].b, rng) }) end
+        if w then table.insert(steps, { type = "q", w = w, kind = L.review_kind(st.words[w].b, rng, st.words[w].k) }) end
     end
     local function practise(c) table.insert(steps, { type = "q", w = c.w, kind = "cloze", practice = true }) end
     for i, c in ipairs(new) do
@@ -473,7 +520,7 @@ function L.review_plan(st, today, rng)
     local n = L.REVIEW_SESSION -- past the day's goal too: overdue words can always be reviewed
     for _, w in ipairs(L.due(st, today)) do
         if #steps >= n then break end
-        table.insert(steps, { type = "q", w = w, kind = L.review_kind(st.words[w].b, rng) })
+        table.insert(steps, { type = "q", w = w, kind = L.review_kind(st.words[w].b, rng, st.words[w].k) })
     end
     return steps
 end
@@ -528,11 +575,12 @@ end
 
 -- Record an answer. A right answer moves a due word up a box; one that isn't due yet (learned today, asked again in a
 -- test) keeps its schedule. A wrong answer moves the word down two boxes, due tomorrow.
-function L.answer(st, w, correct, today)
+function L.answer(st, w, correct, today, kind)
     local s = st.words[w]
     L.score(st, correct)
     if not s then return end
     s.n = s.n + 1
+    s.k, s.l = kind, today -- the next review asks another way; a test skips words asked today
     if s.d <= today then
         local t = today_rec(st, today)
         t.reviewed = t.reviewed + 1
@@ -550,10 +598,24 @@ function L.answer(st, w, correct, today)
     end
 end
 
--- The day's goal: L.GOAL new words (or nothing left to learn) and the due reviews. +points once a day.
+-- A self-rated recall card: "remembered" moves the word one box at most and never past box 4, so no word reaches
+-- the long waits on the learner's say-so; "not yet" counts as a miss.
+function L.recall(st, w, remembered, today)
+    local s = st.words[w]
+    if not (s and remembered) then return L.answer(st, w, false, today, "recall") end
+    L.score(st, true)
+    s.n, s.k, s.l = s.n + 1, "recall", today
+    if s.d <= today then
+        today_rec(st, today).reviewed = today_rec(st, today).reviewed + 1
+        s.b = math.max(s.b, math.min(s.b + 1, 4))
+        s.d = today + L.INTERVALS[s.b]
+    end
+end
+
+-- The day's goal: today's new words (L.goal) or nothing left to learn, and the due reviews. +points once a day.
 function L.finish_day(st, today, nothing_left, ndue)
     local t = today_rec(st, today)
-    if not t.done and (t.learned >= L.GOAL or nothing_left) and L.reviews_left(st, today, ndue or 0) == 0 then
+    if not t.done and (t.learned >= L.goal(st, today) or nothing_left) and L.reviews_left(st, today, ndue or 0) == 0 then
         t.done = true
         st.xp = st.xp + L.XP.goal
         return true
@@ -567,7 +629,7 @@ function L.test_size(m) return math.min(L.TEST_SIZE, math.max(10, math.floor(#m.
 -- About 70% words of the chặng (the ones missed most first) and 30% older words the learner is weakest at, so a test
 -- also checks what was learned days ago; fill-the-blank, meaning and English-for-the-meaning in turn.
 -- idx: headword -> { card, dest } for the older words.
-function L.test_questions(st, m, all, rng, idx)
+function L.test_questions(st, m, all, rng, idx, today)
     rng = rng or math.random
     local size = L.test_size(m)
     local mine, older = {}, {}
@@ -576,9 +638,11 @@ function L.test_questions(st, m, all, rng, idx)
         here[c.w] = true
         mine[#mine + 1] = { c = c, dest = m.dest, key = ((st.words[c.w] or {}).x or 0) * 1000 + rng(999) }
     end
-    for w, s in pairs(st.words) do
+    for w, s in pairs(st.words) do -- the error rate with chance, due words first: not the same few words every test
         local e = idx and idx[w]
-        if e and not here[w] then older[#older + 1] = { c = e.card, dest = e.dest, key = s.x * 1000 - s.b * 100 + rng(99) } end
+        if e and not here[w] and not (today and s.l == today) then
+            older[#older + 1] = { c = e.card, dest = e.dest, key = 1000 * s.x / (s.n + 1) + rng(600) + (s.d <= (today or 0) and 300 or 0) }
+        end
     end
     table.sort(mine, function(a, b) return a.key > b.key end)
     table.sort(older, function(a, b) return a.key > b.key end)
@@ -588,18 +652,21 @@ function L.test_questions(st, m, all, rng, idx)
     for i = 1, n_old do pick[#pick + 1] = older[i] end
     local qs = {}
     for i, x in ipairs(pick) do
-        table.insert(qs, L.question(x.c, KINDS[(i % 3) + 1], x.dest, all, rng))
+        table.insert(qs, L.question(x.c, KINDS[(i % #KINDS) + 1], x.dest, all, rng))
     end
     shuffle(qs, rng)
     return qs
 end
 
--- A test taken to skip a chặng's lessons: at L.SKIP_PASS the chặng is passed and its words not learned yet count as
--- known (box 2: back in 4 days to confirm). Returns the stars, or 0.
-function L.finish_skip(st, m, right, total, today)
+-- A test taken to skip a chặng's lessons: at L.SKIP_PASS the chặng is passed; its words asked in the test count as
+-- known (box 2, back in 4 days), the ones not asked come back tomorrow (box 1). Returns the stars, or 0.
+function L.finish_skip(st, m, right, total, today, asked)
     if right / math.max(1, total) < L.SKIP_PASS then return 0 end
     for _, c in ipairs(m.words) do
-        if not st.words[c.w] then st.words[c.w] = { b = 2, d = today + L.INTERVALS[2], n = 0, x = 0, t = today } end
+        if not st.words[c.w] then
+            local b = asked and asked[c.w] and 2 or 1
+            st.words[c.w] = { b = b, d = today + L.INTERVALS[b], n = 0, x = 0, t = today }
+        end
     end
     return (L.finish_test(st, m, right, total))
 end
