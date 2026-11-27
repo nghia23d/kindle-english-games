@@ -14,6 +14,7 @@ local GestureRange = require("ui/gesturerange")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local ImageWidget = require("ui/widget/imagewidget")
+local InfoMessage = require("ui/widget/infomessage")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local OverlapGroup = require("ui/widget/overlapgroup")
 local ProgressWidget = require("ui/widget/progresswidget")
@@ -77,7 +78,7 @@ local BattleScreen = InputContainer:extend{
     covers_fullscreen = true,
     path = nil, -- plugin folder, for boss art
     -- One fixed layout for every question and every answer (sizes chosen so the longest content still fits; see test_ui.lua)
-    layout = { art = 265, opt_h = 78, opt_font = 20, expl = 18, recap = 75, answer_quip = false, header = false,
+    layout = { art = 265, opt_h = 78, opt_font = 20, expl = 20, recap = 100, answer_quip = false, header = false,
         map_pic = 100, victory = 230 },
 }
 
@@ -301,7 +302,7 @@ function BattleScreen:showMap()
         local bw = Size.border.thick -- same frame for every tile so rows line up; the black label marks the next boss
         local inner = tile_w - 2 * (px(8) + bw) -- frames size by content: this makes every tile exactly tile_w wide
         local text_w = inner - pic - px(10)
-        local status = beaten and "ĐÃ HẠ ✓" or (i == nxt and "ĐÁNH NGAY ▶" or (open and "ĐÁNH LẠI" or "KHOÁ"))
+        local status = beaten and "ĐÃ HẠ ✓" or (i == nxt and "ĐÁNH NGAY ▶" or (open and "ĐÁNH LẠI" or "KHÓA"))
         local label = FrameContainer:new{
             bordersize = 0, radius = Size.radius.window, padding = px(4), padding_left = px(8), padding_right = px(8),
             background = Blitbuffer.COLOR_WHITE, invert = i == nxt,
@@ -335,8 +336,8 @@ function BattleScreen:showMap()
         end
     end
     local days = Streak.current()
-    self:render("English Boss Battle", string.format("Đã hạ %d/%d boss  ·  %s  ·  3 đúng liền = x2", cleared, #Bosses,
-        days > 0 and string.format("Chuỗi %d ngày", days) or "Học hôm nay để thắp chuỗi"),
+    self:render("English Boss Battle", string.format("Đã hạ %d/%d boss  ·  %s  ·  3 câu đúng liền: đánh x2", cleared, #Bosses,
+        days > 0 and string.format("%d ngày liên tiếp", days) or "Học hôm nay để bắt đầu chuỗi ngày"),
         function() self:onClose() end, { grid }, nil, "flashui")
 end
 
@@ -366,15 +367,17 @@ function BattleScreen:bossCard(art, compact, verdict, quiet)
         table.insert(right, FrameContainer:new{
             bordersize = 0, radius = Size.radius.window, padding = px(6), padding_left = px(10), padding_right = px(10),
             background = Blitbuffer.COLOR_WHITE, invert = true,
-            self:text(verdict, 22, { bold = true, align = "left", width = right_w - 2 * px(10) }),
+            self:text(verdict, compact and 22 or 19, { bold = true, align = "left", width = right_w - 2 * px(10) }),
         })
         table.insert(right, self:gap(8))
     end
     if not compact then
-        local round = string.format("ROUND %d/%d", g.round, g.rounds)
+        local round = string.format("HIỆP %d/%d", g.round, g.rounds)
         if g:isRage() then round = round .. "  ·  CUỒNG NỘ!" end
-        if g.streak >= 2 then round = round .. string.format("  ·  chuỗi %d", g.streak) end
-        table.insert(right, self:text(boss.name, 24, { bold = true, align = "left", width = right_w }))
+        if g.streak >= 2 then round = round .. string.format("  ·  %d câu đúng liền", g.streak) end
+        if not verdict then -- with a verdict on top, the boss line below already starts with the name
+            table.insert(right, self:text(boss.name, 24, { bold = true, align = "left", width = right_w }))
+        end
         table.insert(right, self:text(round, 15, { bold = true, align = "left", width = right_w }))
         table.insert(right, self:gap(8))
     end
@@ -413,8 +416,10 @@ function BattleScreen:showQuestion(refresh)
         self:gap(4),
         self:text(cur.q, size, { align = "left" }),
     }, { align = "left", thin = true })
+    local flash = self.flash -- the last answer was right: its verdict sits on the boss card instead of its own screen
+    self.flash = nil
     self:render(self:stageTitle(), nil, function() self:showMap() end,
-        { self:bossCard(L.art), question }, self:buttons(rows, 2), refresh)
+        { self:bossCard(L.art, false, flash), question }, self:buttons(rows, 2), refresh)
     self.answer_lock = true -- a double tap on the previous screen's button must not answer this question
     UIManager:scheduleIn(0.5, function() self.answer_lock = false end)
 end
@@ -435,20 +440,29 @@ function BattleScreen:onAnswer(choice)
     end
     if r.state == "won" then return self:showVictory() end
     if r.state == "lost" then return self:showDefeat(cur, r) end
-    local next_label = "CÂU TIẾP THEO  ▶"
-    if r.state == "round" then
-        verdict = string.format("ROUND %d HOÀN THÀNH!", g.round - 1)
+    if r.state == "fight" and r.correct then -- right: straight on, less to read (the explanations are for mistakes)
+        self.flash = r.combo and string.format("COMBO x2!  Boss -%d máu", r.damage) or string.format("✓ ĐÚNG!  Boss -%d máu", r.damage)
+        return self:showQuestion()
+    end
+    if r.state == "round" then -- a round won: the boss's rage, the heal, no explanation (the answer was right)
         self.line = boss.name .. ': "' .. pick(boss.rage) .. '"'
             .. (r.healed > 0 and string.format("  (Bạn hồi %d máu)", r.healed) or "")
-            .. (g:isRage() and "  ROUND CUỐI: sai mất 2 máu!" or "")
-        next_label = string.format("VÀO ROUND %d  ▶", g.round)
+            .. (g:isRage() and "  HIỆP CUỐI: sai mất 2 máu!" or "")
+        return self:render(self:stageTitle(), nil, function() self:showMap() end,
+            { self:bossCard(self.layout.art, false, string.format("XONG HIỆP %d!", g.round - 1)) },
+            self:buttons({ { { text = string.format("VÀO HIỆP %d  ▶", g.round), height = px(80), font_size = 23,
+                callback = function() self:showQuestion("flashui") end } } }), "flashui")
     end
-    -- the verdict sits in the boss card; same layout for every answer
+    -- a wrong answer: the verdict sits in the boss card; the other options, a tip and an example only on request
+    local row = { { text = "CÂU TIẾP THEO  ▶", height = px(80), font_size = 22, callback = function() self:showQuestion() end } }
+    if cur.more and cur.more ~= "" then
+        table.insert(row, 1, { text = "GIẢI THÍCH THÊM", height = px(80), font_size = 22,
+            callback = function() UIManager:show(InfoMessage:new{ text = cur.more }) end })
+    end
     self:render(self:stageTitle(), nil, function() self:showMap() end, {
         self:bossCard(120, true, verdict, not self.layout.answer_quip),
         self:answerCard(cur, r.right, choice),
-    }, self:buttons({ { text = next_label, height = px(80), font_size = 23,
-        callback = function() self:showQuestion(r.state == "round" and "flashui") end } }))
+    }, self:buttons({ row }))
 end
 
 -- Question recap with the right answer and the Vietnamese explanation (fixed sizes from self.layout).
@@ -464,13 +478,16 @@ function BattleScreen:answerCard(cur, right, picked)
     if picked and picked ~= right then
         table.insert(lines, self:text("Bạn chọn:  " .. letter(picked) .. ". " .. cur.options[picked], 18, { align = "left" }))
     end
-    table.insert(lines, self:text("Đáp án đúng:  " .. letter(right) .. ". " .. cur.options[right], 20, { bold = true, align = "left" }))
+    -- in "find the mistake" questions the answer is the wrong part of the sentence, not a correct phrase
+    local label = cur.kind == "TÌM LỖI SAI" and "Chỗ sai:  " or "Đáp án đúng:  "
+    table.insert(lines, self:text(label .. letter(right) .. ". " .. cur.options[right], 20, { bold = true, align = "left" }))
     if self.layout.header then
         table.insert(lines, self:gap(8))
         table.insert(lines, self:text("GIẢI THÍCH", 14, { bold = true, align = "left" }))
     end
     for part in ((cur.explain or "") .. "\n"):gmatch("(.-)\n") do
-        if part ~= "" then
+        -- a right answer needs no word on the other options: why it is right and the translation
+        if part ~= "" and not (picked == right and part:find("^Các đáp án khác:")) then
             table.insert(lines, self:gap(4))
             local size = self.layout.expl
             local label, rest = part:match("^([^:]+:)%s*(.*)$")
@@ -532,7 +549,7 @@ end
 function BattleScreen:showMistakes()
     local parts = {}
     for n, m in ipairs(self.mistakes) do
-        table.insert(parts, string.format("%d) %s\nBạn chọn: %s\nĐúng: %s\n%s", n, m.q, m.picked, m.right, m.explain or ""))
+        table.insert(parts, string.format("%d) %s\nBạn chọn: %s\nĐáp án đúng: %s\n%s", n, m.q, m.picked, m.right, m.explain or ""))
     end
     UIManager:show(TextViewer:new{
         title = string.format("Các câu sai  ·  %s", self.game.boss.name),

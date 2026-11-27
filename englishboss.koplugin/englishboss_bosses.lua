@@ -33,12 +33,12 @@ return {
         defeat = "SYSTEM SHUTDOWN. Robot đã bị hạ bởi bạn. Câu bị động hoàn hảo.",
     },
     {
-        name = "Phù Thuỷ Nếu Như", level = "B2", hp = 3, face = "(  -_-)/*",
+        name = "Phù Thủy Nếu Như", level = "B2", hp = 3, face = "(  -_-)/*",
         intro = "\"If you had studied harder, you would have run away. Giờ thì muộn rồi!\"",
         taunts = { "Nếu bạn giỏi, bạn đã không chọn đáp án đó!", "If I were you, I would cry.", "Unless bạn học bài, bạn sẽ thua!" },
         hurt = { "Nếu ta biết trước, ta đã không đấu với ngươi!", "Gậy phép của ta... gãy rồi!" },
         rage = { "Nếu ngươi nghĩ đã thắng, ngươi sẽ đã sai rồi! Ta hồi sinh!" },
-        defeat = "\"If only I had learned mixed conditionals...\" Phù thuỷ biến mất trong làn khói.",
+        defeat = "\"If only I had learned mixed conditionals...\" Phù thủy biến mất trong làn khói.",
     },
     {
         name = "Sếp Tường Thuật", level = "B2", hp = 4, face = "( >_<)=b",

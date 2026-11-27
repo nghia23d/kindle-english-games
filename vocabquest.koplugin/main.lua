@@ -1,11 +1,14 @@
 --[[--
-Hành Trình Từ Vựng: learn English words in context on a journey through 14 places,
-with spaced review, tests, passport stamps and achievements.
+Hành Trình Từ Vựng: learn English words in context, in short Duolingo-style lessons. 108 chặng (54 everyday topics, each in
+an easier and a harder half), each one about 6 lessons of 5 words and a test that opens the next chặng. In a lesson a new
+word is a question first (guess it from a sentence, then see its card), then it is practised in another sentence and matched
+with its meaning; due reviews are mixed in. Right answers go straight on; wrong ones are explained and asked again.
 @module koplugin.VocabQuest
 --]]--
 
 local Blitbuffer = require("ffi/blitbuffer")
 local ButtonTable = require("ui/widget/buttontable")
+local CenterContainer = require("ui/widget/container/centercontainer")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local Device = require("device")
@@ -24,7 +27,6 @@ local OverlapGroup = require("ui/widget/overlapgroup")
 local ProgressWidget = require("ui/widget/progresswidget")
 local Size = require("ui/size")
 local TextBoxWidget = require("ui/widget/textboxwidget")
-local TextViewer = require("ui/widget/textviewer")
 local TextWidget = require("ui/widget/textwidget")
 local TitleBar = require("ui/widget/titlebar")
 local UIManager = require("ui/uimanager")
@@ -35,6 +37,7 @@ local lfs = require("libs/libkoreader-lfs")
 local L = require("vq_logic")
 local Streak = require("vq_streak")
 local Data = require("vq_data")
+local ok_themes, Themes = pcall(require, "vq_themes") -- everyday words grouped by theme (optional)
 local Screen = Device.screen
 
 local POS_VI = { noun = "danh từ", verb = "động từ", adjective = "tính từ", adverb = "trạng từ",
@@ -42,12 +45,19 @@ local POS_VI = { noun = "danh từ", verb = "động từ", adjective = "tính t
 -- upper-case labels are written out: string.upper breaks Vietnamese letters
 local POS_UP = { noun = "DANH TỪ", verb = "ĐỘNG TỪ", adjective = "TÍNH TỪ", adverb = "TRẠNG TỪ",
     ["phrasal verb"] = "CỤM ĐỘNG TỪ", idiom = "THÀNH NGỮ", collocation = "CỤM TỪ" }
-local KIND = { meaning = "TỪ IN ĐẬM NGHĨA LÀ GÌ?", cloze_vi = "ĐIỀN TỪ VÀO CHỖ TRỐNG", cloze = "ĐIỀN TỪ VÀO CHỖ TRỐNG" }
+local KIND = { new = "TỪ MỚI  ·  ĐOÁN NGHĨA TỪ IN ĐẬM", meaning = "TỪ IN ĐẬM NGHĨA LÀ GÌ?", vi2en = "CHỌN TỪ TIẾNG ANH CÓ NGHĨA",
+    cloze_vi = "ĐIỀN TỪ VÀO CHỖ TRỐNG", cloze = "ĐIỀN TỪ VÀO CHỖ TRỐNG" }
+local HALF = { "Cơ bản", "Nâng cao" }
 local GRAY = Blitbuffer.COLOR_GRAY_5
 math.randomseed(os.time())
 
 local function px(n) return Screen:scaleBySize(n) end
 local function thousands(n) return (tostring(math.floor(n)):reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", "")) end
+local function stars(n) return n > 0 and (string.rep("★", n) .. string.rep("☆", 3 - n)) or "" end
+local function shuffle(t)
+    for i = #t, 2, -1 do local j = math.random(i); t[i], t[j] = t[j], t[i] end
+    return t
+end
 -- Font sizes for the four answer buttons, all rendered at the same size: the largest size (from `size` down to `min`)
 -- at which every label fits on one line; if some label is longer, everything is `min` and those long labels get
 -- `min + 1`, which KOReader's button steps down once to `min` while wrapping them on 2 lines.
@@ -70,9 +80,7 @@ local function answer_fonts(self, texts, size, min)
     return out
 end
 
-local function stars(n) return n > 0 and (string.rep("★", n) .. string.rep("☆", 3 - n)) or "" end
-
--- A tappable area around any widget (rows with pictures, which ButtonTable can't hold).
+-- A tappable area around any widget (rows with pictures and the matching tiles, which ButtonTable can't hold).
 local Tap = InputContainer:extend{ callback = nil }
 function Tap:init()
     self.ges_events = { TapSelect = { GestureRange:new{ ges = "tap", range = function() return self.dimen end } } }
@@ -85,8 +93,9 @@ end
 local Journey = InputContainer:extend{
     covers_fullscreen = true,
     path = nil, -- plugin folder, for art
-    -- one fixed layout for every word card (sizes chosen so the longest card still fits; see test_vq_ui.lua)
-    layout = { word = 38, vi = 25, ex = 22, ex_vi = 17, note = 17 },
+    -- one fixed layout for every screen of a kind (sizes chosen so the longest content still fits; see test_vq_ui.lua):
+    -- word card text sizes, the picture's height on question screens (share of its width), matching tile height
+    layout = { word = 38, vi = 25, ex = 22, ex_vi = 17, note = 17, pic = 0.395, tile = 96 },
 }
 
 function Journey:init()
@@ -102,12 +111,28 @@ function Journey:init()
     for k, v in pairs(L.fresh()) do -- fields added by later versions
         if self.st[k] == nil then self.st[k] = v end
     end
-    self.idx, self.all = L.index(Data)
-    for w in pairs(self.st.words) do -- words dropped by a data update would otherwise stay due forever
-        if not self.idx[w] then self.st.words[w] = nil end
+    local t = self.st.today -- a day finished under the old, smaller goal isn't finished under this one
+    if t.done and (t.learned or 0) < L.GOAL then t.done = false end
+    self.maps, self.idx, self.all = L.build(Data, ok_themes and Themes or nil)
+    L.migrate(self.st, self.maps)
+    self.ach_list = L.achievements(Data, self.maps)
+    for w, s in pairs(self.st.words) do -- words dropped by a data update would otherwise stay due forever
+        if not self.idx[w] then self.st.words[w] = nil else s.b = math.min(s.b, #L.INTERVALS) end
     end
     self:showHome()
     self.ready = true
+end
+
+-- First open of the new journey (shown over it, so called once it is on screen): what changed, and that nothing
+-- learned was lost.
+function Journey:welcome()
+    if not self.st.v2 then
+        self.st.v2 = true
+        self:save()
+        UIManager:show(InfoMessage:new{ text = "Hành Trình Từ Vựng có cách học mới:\n• Gặp từ mới thì đoán nghĩa trước, rồi xem thẻ từ.\n"
+            .. "• Mỗi ngày ít nhất 20 từ, muốn học thêm bao nhiêu cũng được.\n• Học khoảng 20 từ là có một bài kiểm tra.\n"
+            .. "• 154 chặng theo chủ đề, mỗi chặng một tranh riêng.\n\nTừ đã học, điểm và chuỗi ngày của bạn vẫn giữ nguyên." })
+    end
 end
 
 function Journey:save()
@@ -120,6 +145,8 @@ function Journey:onClose()
     UIManager:close(self, "full")
     return true
 end
+
+function Journey:today() return L.day() end
 
 ---- building blocks ----------------------------------------------------------------------------------------
 
@@ -181,6 +208,13 @@ function Journey:art(rel, w, h)
     if file and lfs.attributes(file, "mode") == "file" then
         return ImageWidget:new{ file = file, width = w, height = h, scale_factor = 0 }
     end
+end
+
+-- A chặng's own picture in folder `dir`, else its topic's, else its place's.
+function Journey:mapArt(dir, m, suffix, w, h)
+    suffix = suffix or ""
+    return self:art(dir .. m.key .. suffix .. ".png", w, h) or self:art(dir .. m.base .. suffix .. ".png", w, h)
+        or self:art(dir .. m.dest.id .. suffix .. ".png", w, h)
 end
 
 -- Sentence with the *word* in bold, wrapped to `width` (TextBoxWidget can't mix bold and regular text).
@@ -265,9 +299,10 @@ function Journey:render(title, subtitle, back, children, bottom, refresh)
         table.insert(page, self:gap(8))
     end
     local free = 0
+    page:resetLayout()
+    free = self.h - page:getSize().h
     if bottom then
-        page:resetLayout()
-        free = self.h - page:getSize().h - bottom:getSize().h - Size.padding.large
+        free = free - bottom:getSize().h - Size.padding.large
         if free > 0 then table.insert(page, VerticalSpan:new{ width = free }) end
         table.insert(page, bottom)
         page:resetLayout()
@@ -279,11 +314,17 @@ function Journey:render(title, subtitle, back, children, bottom, refresh)
         page,
     }
     if self.ready then UIManager:setDirty(self, refresh or "ui") end
+    self.since_flash = refresh == "flashui" and 0 or (self.since_flash or 0) + 1
     if not self.gc_pending then -- old screens hold text bitmaps that Lua's GC doesn't count: collect once per scene change
         self.gc_pending = true
         UIManager:nextTick(function() self.gc_pending = false; collectgarbage(); collectgarbage() end)
     end
     return free
+end
+
+-- e-ink: a flashing refresh clears ghosting, but flashing every screen tires the eyes: every 6th screen of a run.
+function Journey:maybeFlash()
+    return (self.since_flash or 0) >= 6 and "flashui" or nil
 end
 
 -- Numbers in a row of framed boxes: { { big, label }, ... }
@@ -311,50 +352,53 @@ function Journey:bar(ratio, width, height)
         fillcolor = Blitbuffer.COLOR_BLACK }
 end
 
--- Picture card for a stop, with labels laid over the picture.
--- key: a topic picture ("airport.hotel") if there is one, else the stop's picture.
-function Journey:banner(dest_id, top_label, name, height, dir, key)
+-- The chặng's picture across a card, labels laid over it: tl = top left (black), tr = top right (black), bl = bottom left.
+function Journey:picture(m, h, tl, tr, bl)
     local bw = self.card_w - 2 * Size.border.thick
-    local bh = height or math.floor(bw * 540 / 1188)
-    local pic = key and self:art((dir or "banner/") .. key .. ".png", bw, bh) or self:art((dir or "banner/") .. dest_id .. ".png", bw, bh)
-    local over = OverlapGroup:new{ dimen = Geom:new{ w = bw, h = bh } }
+    local over = OverlapGroup:new{ dimen = Geom:new{ w = bw, h = h } }
+    local pic = self:mapArt("hero/", m, nil, bw, h)
     if pic then table.insert(over, pic) end
-    if top_label then
-        local c = self:chip(top_label, 15, { invert = true })
+    if tl then
+        local c = self:chip(tl, 15, { invert = true })
         c.overlap_offset = { px(10), px(10) }
         table.insert(over, c)
     end
-    if name then
-        local c = self:chip(name, 26)
-        c.overlap_offset = { px(10), bh - c:getSize().h - px(10) }
+    if tr then
+        local c = self:chip(tr, 17, { invert = true })
+        c.overlap_offset = { bw - c:getSize().w - px(10), px(10) }
+        table.insert(over, c)
+    end
+    if bl then
+        local c = self:chip(bl, 26)
+        c.overlap_offset = { px(10), h - c:getSize().h - px(10) }
         table.insert(over, c)
     end
     return over
 end
 
--- "airport.hotel" for a word's topic (pictures are per topic when drawn), nil without topics.
-local function topic_key(dest, tp)
-    local t = dest and dest.topics and dest.topics[tp]
-    return t and (dest.id .. "." .. t.id) or nil
+-- Today's goal as one share: the new words, then the due reviews (up to the day's review limit).
+function Journey:dayProgress()
+    local st, today = self.st, self:today()
+    local t = L.today_rec(st, today)
+    if t.done then return 1 end
+    local left = L.reviews_left(st, today, #L.due(st, today))
+    return (math.min(t.learned, L.GOAL) + t.reviewed) / (L.GOAL + t.reviewed + left)
 end
 
--- The themed topic the next new words of a stop come from (general "core" words are mixed in and don't count).
-local function next_topic(st, dest)
-    for _, c in ipairs(dest.words) do
-        local t = dest.topics and dest.topics[c.tp]
-        if not st.words[c.w] and not (t and t.id == "core") then return c.tp end
-    end
+-- Today's goal in one line: the new words, and the reviews when there are any.
+function Journey:goalLine()
+    local st, today = self.st, self:today()
+    local t = L.today_rec(st, today)
+    local left = L.reviews_left(st, today, #L.due(st, today))
+    if t.done then return string.format("✓ Xong mục tiêu: %d từ mới  ·  ôn %d từ", t.learned, t.reviewed) end
+    local line = t.learned >= L.GOAL and string.format("Hôm nay: %d từ mới", t.learned)
+        or string.format("Hôm nay: %d/%d từ mới", t.learned, L.GOAL)
+    if t.reviewed + left > 0 then line = line .. string.format("  ·  ôn %d/%d từ", t.reviewed, t.reviewed + left) end
+    return line
 end
 
--- The topic's picture with a black label: one size on every practice screen and on the result screen.
--- It is the hero picture's own shape; the tightest question (of all words) still leaves 33 px above the answers.
-function Journey:topicPicture(dest_id, label, key)
-    local bh = math.floor((self.card_w - 2 * Size.border.thick) * 480 / 1188)
-    return self:card({ self:banner(dest_id, label, nil, bh, "hero/", key) }, { pad = 0 })
-end
-
--- Flame, days in a row and this week's study days (shared with the other English games), on one compact row.
-function Journey:streakCard()
+-- Flame, days in a row and this week's study days (shared with the other English games), then today's goal.
+function Journey:dayCard()
     local n = Streak.current()
     local fs = px(56)
     local flame = self:art("streak/flame.png", fs, fs)
@@ -368,142 +412,385 @@ function Journey:streakCard()
         }, "center"))
     end
     local text_w = self.inner_w - week:getSize().w - fs - px(12)
-    return self:card({ hgroup({
-        flame or HorizontalSpan:new{ width = fs },
-        HorizontalSpan:new{ width = px(12) },
-        self:text(n > 0 and string.format("%d ngày liên tiếp", n) or "Thắp lửa hôm nay!", 22, { bold = true, width = text_w }),
-        week,
-    }) }, { pad = px(10) })
+    return self:card({
+        hgroup({
+            flame or HorizontalSpan:new{ width = fs },
+            HorizontalSpan:new{ width = px(12) },
+            self:text(n > 0 and string.format("%d ngày liên tiếp", n) or "Bắt đầu chuỗi ngày!", 21, { bold = true, width = text_w }),
+            week,
+        }),
+        self:gap(8),
+        self:text(self:goalLine(), 17, { bold = true }),
+        self:gap(4),
+        self:bar(self:dayProgress(), self.inner_w, px(12)),
+    }, { pad = px(10) })
+end
+
+-- The chặng's lessons and its test in a row: done (gray, ✓), next (black), later (light). Tapping the next lesson
+-- starts it; tapping the test before the lessons are done offers to skip the chặng.
+function Journey:lessonPath(m, k, ci)
+    local st = self.st
+    local lessons = L.lessons(m)
+    local sep = px(6)
+    local test_w = px(124)
+    local n = #lessons
+    local w = math.floor((self.inner_w - test_w - sep * n) / n)
+    local row = HorizontalGroup:new{ align = "center" }
+    local function node(label, width, state)
+        local border = state == "later" and Size.border.thin or Size.border.thick
+        local pad = px(5)
+        local tw = TextWidget:new{ text = label, face = Font:getFace("cfont", 17), bold = true, padding = 0,
+            fgcolor = state == "later" and GRAY or nil }
+        return FrameContainer:new{ bordersize = border, radius = Size.radius.window, padding = pad,
+            background = state == "done" and Blitbuffer.COLOR_GRAY_E or Blitbuffer.COLOR_WHITE, invert = state == "next",
+            CenterContainer:new{ dimen = Geom:new{ w = width - 2 * (pad + border), h = tw:getSize().h }, tw } }
+    end
+    for j, ls in ipairs(lessons) do
+        local state = L.lesson_done(st, ls) and "done" or (j == k and "next" or "later")
+        local n = node(state == "done" and "✓" or tostring(j), w, state)
+        table.insert(row, state == "next" and Tap:new{ callback = function() self:startLesson() end, n } or n)
+        table.insert(row, HorizontalSpan:new{ width = sep })
+    end
+    local passed = st.passed[m.id]
+    local t = node(passed and stars(passed) or "KIỂM TRA", test_w, passed and "done" or (k == nil and "next" or "later"))
+    table.insert(row, passed and t or Tap:new{ callback = function() self:testNode(ci, k) end, t })
+    return row
+end
+
+function Journey:testNode(ci, k)
+    if not k then return self:startTest(ci) end -- every word learned: the chặng's own test
+    UIManager:show(ConfirmBox:new{
+        text = "Kiểm tra vượt chặng?\nĐúng từ 90% là qua chặng luôn. Các từ chưa học được tính là đã biết và sẽ ôn lại sau 4 ngày.",
+        ok_text = "Làm bài", cancel_text = "Để sau", ok_callback = function() self:startTest(ci, true) end,
+    })
 end
 
 ---- home -----------------------------------------------------------------------------------------------------
 
-function Journey:today() return L.day() end
+-- What the big button does now, in this order: a pile of due reviews; the chặng's test once its words are learned (after
+-- a failed test, its missed words first); lessons until the day's new words are learned; the rest of the day's reviews;
+-- then more lessons, as many as wanted.
+function Journey:nextAction()
+    local st, today = self.st, self:today()
+    local ci = L.current(st, self.maps)
+    local m = self.maps[ci]
+    local ndue = #L.due(st, today)
+    local left = L.reviews_left(st, today, ndue)
+    local finished = st.passed[m.id] ~= nil -- the last chặng is passed: the journey is done
+    local k = not finished and L.next_lesson(st, m)
+    local t = L.today_rec(st, today)
+    local review = { label = string.format("ÔN TẬP  ·  %d TỪ  ▶", math.min(ndue, L.REVIEW_SESSION)),
+        action = function() self:startReview() end, review = true }
+    if ndue >= L.REVIEW_FIRST and left > 0 then return review end
+    if not finished and not k then
+        if st.retry and st.retry.map == m.id and #st.retry.missed > 0 then
+            return { label = string.format("ÔN LẠI %d TỪ SAI  ▶", #st.retry.missed), action = function() self:startRetry() end, retry = true }
+        end
+        return { label = "LÀM BÀI KIỂM TRA CHẶNG  ▶", action = function() self:startTest(ci) end, test = true }
+    end
+    if k and t.learned < L.GOAL then -- lessons and review blocks take turns: no day opens with a wall of reviews
+        if t.last == "lesson" and left >= 2 * L.REVIEW_MIN then return review end
+        return { label = string.format("HỌC BÀI %d  ▶", k), action = function() self:startLesson() end, k = k }
+    end
+    if left > 0 then return review end
+    if ndue > 0 then -- the day's goal is met but words are overdue: they come before more new words
+        return { label = string.format("ÔN THÊM  ·  %d TỪ QUÁ HẠN  ▶", ndue), action = function() self:startReview() end,
+            review = true, over = true, k = k }
+    end
+    if k then
+        return { label = string.format("HỌC THÊM: BÀI %d  ▶", k), action = function() self:startLesson() end, k = k }
+    end
+end
 
 function Journey:showHome()
-    local st = self.st
-    local today = self:today()
-    st.current = L.current(st, Data)
-    local di = st.current
-    local dest = Data[di]
-    local learned, mastered, total = L.dest_progress(st, dest)
-    local due = #L.due(st, today)
-    local t = st.today.day == today and st.today or { learned = 0 }
-    local new_left = math.min(math.max(0, st.goal - t.learned), total - learned)
-    local all_learned = L.totals(st)
+    self.run = nil
+    local st, today = self.st, self:today()
+    local ci = L.current(st, self.maps)
+    local m = self.maps[ci]
+    local learned, _, total = L.map_progress(st, m)
+    local nxt = self:nextAction()
     local rank, lo, hi, next_rank = L.rank(st.xp)
-
-    local topic -- the topic the next new words come from
-    for _, c in ipairs(dest.words) do
-        if not st.words[c.w] then topic = dest.topics and dest.topics[c.tp]; break end
-    end
-    local function hero(tall)
-        local info = {}
-        if topic then
-            table.insert(info, self:text("Chủ đề: " .. topic.name, 19, { bold = true }))
-            table.insert(info, self:gap(2))
-        end
-        table.insert(info, self:text(string.format("Đã học %d/%d từ  ·  thành thạo %d%s", learned, total, mastered,
-            st.stamps[dest.id] and ("  ·  " .. stars(st.tests[dest.id] or 0)) or ""), 17, { bold = not topic, color = topic and GRAY or nil }))
-        table.insert(info, self:gap(6))
-        table.insert(info, self:bar(learned / total))
-        return self:card({
-            self:banner(dest.id, string.format("CHẶNG %d/%d", di, #Data), dest.name, px(233), "hero/", topic_key(dest, next_topic(st, dest))),
-            FrameContainer:new{ bordersize = 0, padding = Size.padding.large, vgroup(info) },
-        }, { pad = 0 })
-    end
-
-    local primary, action
-    local ready = L.test_ready(st, dest)
-    if due > 0 or new_left > 0 then
-        local parts = {}
-        if due > 0 then table.insert(parts, math.min(due, L.REVIEW_CAP) .. " ÔN") end
-        if new_left > 0 then table.insert(parts, new_left .. " TỪ MỚI") end
-        primary, action = "HỌC HÔM NAY  ·  " .. table.concat(parts, " + ") .. "  ▶", function() self:startSession() end
-    elseif ready and not st.stamps[dest.id] then
-        primary, action = "THI QUA CHẶNG ĐỂ ĐI TIẾP  ▶", function() self:showTestMenu() end
-    elseif all_learned >= 4 then
-        primary, action = "HÔM NAY XONG RỒI · LUYỆN THÊM  ▶", function() self:startQuiz() end
+    local due = #L.due(st, today)
+    local line = string.format("%s  ·  đã học %d/%d từ", HALF[m.half], learned, total)
+    local sub
+    if not nxt then
+        sub = string.format("Bạn đã qua cả %d chặng. Tuyệt vời!", #self.maps)
+    elseif nxt.over then
+        sub = nxt.k and string.format("Xong mục tiêu! Còn %d từ quá hạn. Hoặc chạm ô bài %d để học thêm.", due, nxt.k)
+            or string.format("Xong mục tiêu! Còn %d từ quá hạn.", due)
+    elseif nxt.review then
+        sub = string.format("Có %d từ đến hạn ôn hôm nay. Ôn xen giữa các bài để nhớ lâu.", L.reviews_left(st, today, due))
+    elseif nxt.retry then
+        sub = "Ôn lại các từ làm sai, rồi làm lại bài kiểm tra."
+    elseif nxt.test then
+        sub = string.format("Học xong %d từ. Làm bài kiểm tra %d câu để qua chặng.", total, L.test_size(m))
     else
-        primary, action = "HẸN GẶP LẠI NGÀY MAI", function() self:showHome() end
+        local new = 0
+        for _, c in ipairs(L.lessons(m)[nxt.k]) do if not st.words[c.w] then new = new + 1 end end
+        local rev = L.review_count(st, today, due)
+        sub = string.format("Bài %d: %d từ mới%s", nxt.k, new, rev > 0 and string.format(", ôn lại %d từ cũ", rev) or "")
     end
+    local hero = self:card({
+        self:picture(m, px(222), string.format("CHẶNG %d/%d", ci, #self.maps), nil, m.topic.name),
+        FrameContainer:new{ bordersize = 0, padding = Size.padding.large, vgroup({
+            self:text(line, 18, { bold = true }),
+            self:gap(8),
+            self:lessonPath(m, L.next_lesson(st, m), ci),
+            self:gap(8),
+            self:text(sub, 16, { color = GRAY }),
+        }) },
+    }, { pad = 0 })
     local bottom = vgroup({
-        self:streakCard(),
+        self:dayCard(),
         self:gap(10),
-        self:buttons({ { text = primary, font_size = 23, callback = action } }, 1, 66, { invert = true }),
+        self:buttons({ { text = nxt and nxt.label or "XEM LẠI BẢN ĐỒ", font_size = 23,
+            callback = nxt and nxt.action or function() self:showMap() end } }, 1, 66, { invert = true }),
         self:gap(10),
         self:buttons({
             { text = "BẢN ĐỒ", callback = function() self:showMap() end },
-            { text = "KIỂM TRA", callback = function() self:showTestMenu() end },
-            { text = "HỘ CHIẾU", callback = function() self:showPassport("stamps") end },
-            { text = "SỔ TỪ", callback = function() self:showWords(1) end },
-            { text = "LUYỆN THÊM", callback = function() self:startQuiz() end },
-            { text = string.format("MỤC TIÊU %d TỪ", st.goal), callback = function() self:cycleGoal() end },
-        }, 3, 52),
+            { text = "SỔ TAY", callback = function() self:showNotebook(1) end },
+            { text = "THÀNH TÍCH", callback = function() self:showAchievements(1) end },
+        }, 3, 56),
         self:gap(10),
         FrameContainer:new{ bordersize = 0, padding = px(4), padding_left = 0, padding_right = 0, radius = Size.radius.window,
             background = Blitbuffer.COLOR_WHITE, vgroup({
-                self:text(string.format("%s  ·  %s XP%s", rank, thousands(st.xp),
-                    hi and string.format("  ·  còn %s XP lên %s", thousands(hi - st.xp), next_rank) or ""), 15, { color = GRAY, width = self.card_w }),
+                self:text(string.format("%s  ·  %s điểm%s", rank, thousands(st.xp),
+                    hi and string.format("  ·  còn %s điểm lên %s", thousands(hi - st.xp), next_rank) or ""), 15, { color = GRAY, width = self.card_w }),
                 self:gap(4),
                 self:bar(hi and (st.xp - lo) / (hi - lo) or 1, self.card_w, px(10)),
             }) },
     }, "center")
-    self:render("Hành Trình Từ Vựng", nil, function() self:onClose() end, { hero(false) }, bottom, "flashui")
+    self:render("Hành Trình Từ Vựng", nil, function() self:onClose() end, { hero }, bottom, "flashui")
 end
 
--- New words per day: 5 -> 10 -> 15 -> 20 -> 5 ...
-function Journey:cycleGoal()
-    local nxt = L.GOALS[1]
-    for i, g in ipairs(L.GOALS) do
-        if g == self.st.goal then nxt = L.GOALS[i % #L.GOALS + 1] end
-    end
-    self.st.goal = nxt
-    self:save()
-    self:showHome()
-    UIManager:show(InfoMessage:new{ text = string.format("Mục tiêu mới: %d từ mới mỗi ngày.", nxt), timeout = 2 })
-end
+---- lessons and tests ---------------------------------------------------------------------------------------------
 
----- learning session ----------------------------------------------------------------------------------------------
-
-function Journey:startSession()
-    local today = self:today()
-    local steps = L.plan(self.st, Data, today)
-    if #steps == 0 then
-        UIManager:show(InfoMessage:new{ text = "Hôm nay không còn gì để học. Hẹn mai nhé!", timeout = 3 })
-        return
-    end
-    self.gap_days = L.touch(self.st, today)
+-- run = { kind = "lesson" | "review" | "retry" | "test", map, lesson, steps, i, right, total, combo, learned,
+--   guesses, guessed (new words guessed right), missed (test), xp0, requeued, flash, match }
+function Journey:begin(kind, i, steps, lesson, skip)
+    self.gap_days = L.touch(self.st, self:today())
     Streak.touch()
-    self.session = { steps = steps, i = 0, right = 0, total = 0, learned = 0, xp0 = self.st.xp, requeued = {}, kind = "learn" }
+    L.today_rec(self.st, self:today()).last = kind
+    self.run = { kind = kind, map = i, lesson = lesson, steps = steps, i = 0, right = 0, total = 0, combo = 0, learned = 0,
+        guesses = 0, guessed = 0, missed = {}, xp0 = self.st.xp, requeued = {}, skip = skip }
     self:nextStep()
 end
 
-function Journey:stepTitle()
-    local s = self.session
-    return string.format("Bước %d/%d", s.i, #s.steps)
+function Journey:startLesson()
+    local ci = L.current(self.st, self.maps)
+    local m = self.maps[ci]
+    local k = L.next_lesson(self.st, m)
+    if not k then return self:startTest(ci) end
+    self:begin("lesson", ci, L.lesson_plan(self.st, m, k, self:today()), k)
+end
+
+function Journey:startReview()
+    self:begin("review", L.current(self.st, self.maps), L.review_plan(self.st, self:today()))
+end
+
+function Journey:startRetry()
+    self:begin("retry", L.current(self.st, self.maps), L.retry_plan(self.st))
+end
+
+function Journey:startTest(i, skip)
+    local steps = {}
+    for j, q in ipairs(L.test_questions(self.st, self.maps[i], self.all, nil, self.idx)) do steps[j] = { type = "q", q = q, w = q.card.w } end
+    self:begin("test", i, steps, nil, skip)
+end
+
+function Journey:runTitle()
+    local r = self.run
+    if r.kind == "test" then return string.format("%s chặng %d  ·  Câu %d/%d", r.skip and "Vượt" or "Kiểm tra", r.map, r.i, #r.steps) end
+    if r.kind == "review" then return string.format("Ôn tập  ·  Câu %d/%d", r.i, #r.steps) end
+    if r.kind == "retry" then return string.format("Ôn lại từ sai  ·  %d/%d", r.i, #r.steps) end
+    return string.format("Bài %d/%d  ·  Câu %d/%d", r.lesson, #L.lessons(self.maps[r.map]), r.i, #r.steps)
+end
+
+-- How far into the lesson: a thin bar under the title.
+function Journey:progress()
+    local r = self.run
+    return self:bar((r.i - 1) / #r.steps, self.card_w, px(10))
+end
+
+-- A second tap on the slow screen must not land on the next screen's buttons: they ignore taps for a moment.
+function Journey:lockTaps(t)
+    self.answer_lock = true
+    self.lock_id = (self.lock_id or 0) + 1
+    local id = self.lock_id
+    UIManager:scheduleIn(t or 0.6, function() if self.lock_id == id then self.answer_lock = false end end)
+end
+
+function Journey:unlocked(f)
+    return function() if not self.answer_lock then f() end end
+end
+
+function Journey:quitRun()
+    UIManager:show(ConfirmBox:new{
+        text = (self.run and self.run.kind == "test") and "Dừng bài kiểm tra?\nLần sau sẽ làm lại từ đầu."
+            or "Dừng bài học?\nTừ đã học và điểm vẫn được giữ.",
+        ok_text = "Dừng", cancel_text = "Học tiếp",
+        ok_callback = function() self:showHome() end,
+    })
 end
 
 function Journey:nextStep()
-    local s = self.session
-    s.i = s.i + 1
-    local step = s.steps[s.i]
-    if not step then return self:finishSession() end
-    local entry = self.idx[step.w]
-    if not entry then return self:nextStep() end -- word removed by an update
-    if step.type == "learn" then
-        self:showLearn(entry.card, entry.dest, function()
-            if L.learn(self.st, step.w, self:today()) then s.learned = s.learned + 1 end
-            self:save()
-            self:nextStep()
-        end)
-    else
-        local q = L.question(entry.card, step.kind, entry.dest, self.all)
-        self:showQuestion(q, step)
+    local r = self.run
+    r.i = r.i + 1
+    local step = r.steps[r.i]
+    if not step then
+        if r.kind == "test" then return self:finishTest() end
+        return self:finishLesson()
     end
+    if step.type == "match" then return self:showMatch(step) end
+    local e = step.q and { card = step.q.card, dest = self.idx[step.q.card.w].dest } or self.idx[step.w]
+    if not e then return self:nextStep() end -- word removed by an update
+    if step.type == "card" then return self:showCard(e.card, { verdict = "TỪ BẠN VỪA LÀM SAI", ex_label = "VÍ DỤ" }) end
+    local q = step.q or L.question(e.card, step.type == "new" and "new" or step.kind, e.dest, self.all)
+    if q.kind == "recall" then return self:showRecall(q) end
+    self:showQuestion(q)
 end
 
--- The word card shown before practising a new word (also used by the word book).
+-- After a graded exercise: the run's counts, the right-answers-in-a-row bonus and the note shown on the next
+-- question: what the word means (a right answer shows no screen of its own), or just the streak when that is too long.
+function Journey:graded(right, c)
+    local r = self.run
+    r.total = r.total + 1
+    if not right then
+        r.combo, r.flash = 0, nil
+        return
+    end
+    r.right, r.combo = r.right + 1, r.combo + 1
+    local bonus = r.combo % L.COMBO == 0
+    if bonus then self.st.xp = self.st.xp + L.XP.combo end
+    local head = r.combo >= 3 and string.format("✓ %d CÂU LIỀN", r.combo) or "✓ ĐÚNG"
+    head = head .. string.format("  +%d", L.XP.right + (bonus and L.XP.combo or 0))
+    local long = c and string.format("%s  ·  %s = %s", head, c.w, c.vi)
+    r.flash = long and #long <= 58 and long or head -- the note shares the picture's top with the topic label
+end
+
+-- The question part of the screen: the word's chặng picture (with the last answer's note on it) and a card.
+function Journey:questionScreen(q, body, bottom)
+    local r = self.run
+    local m = self.maps[self.idx[q.card.w].map]
+    local h = math.floor((self.card_w - 2 * Size.border.thick) * self.layout.pic)
+    local flash = r.flash
+    r.flash = nil
+    self:render(self:runTitle(), nil, function() self:quitRun() end, {
+        self:progress(),
+        self:card({ self:picture(m, h, m.topic.name_up, flash) }, { pad = 0 }),
+        self:card(body),
+    }, bottom, self:maybeFlash())
+    self:lockTaps()
+end
+
+-- One question: the sentence and four answers in 2 x 2.
+function Journey:showQuestion(q)
+    local labels = {}
+    for n, opt in ipairs(q.options) do labels[n] = string.char(64 + n) .. ".  " .. opt end
+    local fsizes = answer_fonts(self, labels, 20, 18)
+    local rows = {}
+    for n in ipairs(q.options) do -- always 2 x 2, one font size for all four
+        rows[n] = { text = labels[n], align = "left", font_size = fsizes[n], callback = self:unlocked(function() self:onAnswer(q, n) end) }
+    end
+    local body = {
+        self:text(KIND[q.kind], 15, { bold = true, color = GRAY }),
+        self:gap(6),
+    }
+    if q.kind == "vi2en" then -- the meaning, its part of speech and a sentence using it, in Vietnamese
+        table.insert(body, self:text(q.text, 30, { bold = true }))
+        table.insert(body, self:text(POS_VI[q.card.pos] or q.card.pos or "", 17, { color = GRAY }))
+        table.insert(body, self:gap(8))
+        table.insert(body, self:text(q.card.ex2_vi, 19, { color = GRAY }))
+    else
+        table.insert(body, self:rich(q.text, 30))
+    end
+    if q.hint then
+        table.insert(body, self:gap(10))
+        table.insert(body, self:text(q.hint, 19, { color = GRAY }))
+    end
+    self:questionScreen(q, body, self:buttons(rows, 2, 78))
+end
+
+-- A word known for a while: remember its meaning first, then check it; no options to guess from.
+function Journey:showRecall(q, shown)
+    local c = q.card
+    local body = {
+        self:text(shown and "NGHĨA CỦA TỪ IN ĐẬM" or "BẠN CÒN NHỚ NGHĨA TỪ IN ĐẬM?", 15, { bold = true, color = GRAY }),
+        self:gap(6),
+        self:rich(q.text, 26),
+    }
+    if shown then
+        table.insert(body, self:gap(10))
+        table.insert(body, self:text(c.vi, 25, { bold = true }))
+        table.insert(body, self:text(c.ex2_vi, 17, { color = GRAY }))
+    end
+    local bottom = shown and self:buttons({
+        { text = "CHƯA NHỚ", font_size = 22, callback = self:unlocked(function() self:onRecall(q, false) end) },
+        { text = "NHỚ RỒI  ✓", font_size = 22, callback = self:unlocked(function() self:onRecall(q, true) end) },
+    }, 2, 78) or self:buttons({ { text = "XEM NGHĨA  ▶", font_size = 23, callback = self:unlocked(function() self:showRecall(q, true) end) } }, 1, 78)
+    self:questionScreen(q, body, bottom)
+end
+
+function Journey:onRecall(q, remembered)
+    local r = self.run
+    L.answer(self.st, q.card.w, remembered, self:today())
+    self:graded(remembered, q.card)
+    if not remembered and r.kind ~= "test" and not r.requeued[q.card.w] then
+        r.requeued[q.card.w] = true
+        table.insert(r.steps, { type = "q", w = q.card.w, kind = "cloze" })
+    end
+    self:save()
+    self:nextStep()
+end
+
+function Journey:onAnswer(q, choice)
+    local r, st = self.run, self.st
+    local today = self:today()
+    local right = choice == q.answer
+    local step = r.steps[r.i]
+    if step.type == "new" then -- a guess at a word never seen: points, and not counted as a mistake
+        L.guess(st, right)
+        r.guesses, r.guessed = r.guesses + 1, r.guessed + (right and 1 or 0)
+        if L.learn(st, q.card.w, today) then r.learned = r.learned + 1 end
+        self:save()
+        return self:showCard(q.card, {
+            verdict = right and string.format("ĐÚNG RỒI!  +%d", L.XP.right) or "TỪ MỚI  ·  GHI NHỚ NHÉ",
+            sub = not right and ("Bạn đoán: " .. q.options[choice]) or nil, known = right,
+        })
+    end
+    L.answer(st, q.card.w, right, today)
+    if right and step.practice and r.known and r.known[q.card.w] then L.know(st, q.card.w, today) end
+    self:graded(right, q.card)
+    if not right then
+        if r.kind == "test" then
+            table.insert(r.missed, { w = q.card.w, kind = q.kind })
+        elseif not r.requeued[q.card.w] then -- once more at the end, in another sentence
+            r.requeued[q.card.w] = true
+            table.insert(r.steps, { type = "q", w = q.card.w, kind = L.other_kind(q.kind) })
+        end
+    end
+    self:save()
+    if not right then return self:showFeedback(q, choice) end
+    self:nextStep()
+end
+
+-- "I knew this word already": one guess may be luck, so its practice in this lesson confirms it; right there, it
+-- comes back in 4 days instead of tomorrow.
+function Journey:knowWord(c)
+    local r = self.run
+    r.known = r.known or {}
+    r.known[c.w] = true
+    self:nextStep()
+end
+
+-- The sentence of a question with the answer in bold, and its translation.
+local function filled(q)
+    if q.kind == "new" then return q.card.ex, q.card.ex_vi end
+    if q.kind == "meaning" or q.kind == "recall" then return q.card.ex2, q.card.ex2_vi end
+    if q.kind == "vi2en" then return q.card.ex, q.card.ex_vi end
+    return (q.card.cz:gsub("___", "*" .. q.card.cz_a:gsub("%%", "%%%%") .. "*", 1)), q.card.cz_vi
+end
+
 -- Largest bold size (from `size` down to `min`) at which `str` fits on one line of the content width.
 function Journey:oneLine(str, size, min)
     while size > min and TextWidget:new{ text = str, face = Font:getFace("cfont", size), bold = true }:getSize().w > self.inner_w do
@@ -512,176 +799,285 @@ function Journey:oneLine(str, size, min)
     return size
 end
 
--- One fixed structure for every word: the word, both examples, then usage notes (sizes in self.layout).
-function Journey:showLearn(c, dest, on_done, done_label, title)
+-- A word's card: the word, its sentence(s) and usage notes. In a lesson (after the question that introduced it) it has
+-- the verdict on top and one sentence; in the notebook both sentences and the synonyms.
+-- o: { verdict, sub, known (offer "already knew it"), ex_label, notebook = { page, tab } }
+function Journey:showCard(c, o)
     local Y = self.layout
-    title = title or ("Từ mới  ·  " .. self:stepTitle())
-    local head = self:card({
-        self:text(string.format("%s  ·  %s%s", c.lv or "", POS_UP[c.pos] or "",
-            dest.topics and dest.topics[c.tp] and ("  ·  " .. dest.topics[c.tp].name_up) or ""), 15, { bold = true, color = GRAY }),
+    local m = self.idx[c.w] and self.maps[self.idx[c.w].map]
+    local children = {}
+    if self.run and not o.notebook then
+        self.run.flash = nil
+        table.insert(children, self:progress())
+    end
+    if o.verdict then
+        local v = { self:text(o.verdict, 24, { bold = true, align = "center" }) }
+        if o.sub then table.insert(v, self:text(o.sub, 18, { align = "center" })) end
+        table.insert(children, self:card(v, { invert = true, pad = px(10) }))
+    end
+    table.insert(children, self:card({
+        self:text(string.format("%s  ·  %s%s", c.lv or "", POS_UP[c.pos] or "", m and ("  ·  " .. m.topic.name_up) or ""),
+            15, { bold = true, color = GRAY }),
         self:gap(2),
         self:text(c.w, self:oneLine(c.w, Y.word, 26), { bold = true }),
         self:text(c.ipa or "", 19, { color = GRAY }),
         self:gap(4),
         self:text(c.vi, Y.vi, { bold = true }),
-    })
+    }))
     local ex = {
-        self:text("VÍ DỤ", 15, { bold = true, color = GRAY }),
+        self:text(o.ex_label or (o.notebook and "VÍ DỤ" or "TRONG CÂU VỪA RỒI"), 15, { bold = true, color = GRAY }),
         self:gap(4),
         self:rich(c.ex, Y.ex),
         self:gap(2),
         self:text(c.ex_vi, Y.ex_vi, { color = GRAY }),
-        self:gap(12),
-        self:rich(c.ex2, Y.ex),
-        self:gap(2),
-        self:text(c.ex2_vi, Y.ex_vi, { color = GRAY }),
     }
+    if o.notebook then
+        for _, x in ipairs({ self:gap(12), self:rich(c.ex2, Y.ex), self:gap(2), self:text(c.ex2_vi, Y.ex_vi, { color = GRAY }) }) do
+            table.insert(ex, x)
+        end
+    end
+    table.insert(children, self:card(ex, { thin = true }))
     local more = {}
-    for _, f in ipairs({ { "Hay đi với:", c.col }, { "Đồng nghĩa:", c.syn }, { "Mẹo:", c.tip } }) do
+    local notes = o.notebook and { { "Hay đi với:", c.col }, { "Đồng nghĩa:", c.syn }, { "Mẹo:", c.tip } }
+        or { { "Hay đi với:", c.col }, { "Mẹo:", c.tip } } -- in a lesson: less to read, the notebook has the synonyms
+    for _, f in ipairs(notes) do
         if f[2] and f[2] ~= "" then
             if #more > 0 then table.insert(more, self:gap(6)) end
             table.insert(more, self:rich("*" .. f[1] .. "* " .. f[2]:gsub("%*", ""), Y.note)) -- label in bold
         end
     end
-    local children = { head, self:card(ex, { thin = true }) }
     if #more > 0 then table.insert(children, self:card(more, { thin = true })) end
-    self:render(title, nil, function() self:showHome() end, children,
-        self:buttons({ { text = done_label or "ĐÃ HIỂU, LUYỆN NGAY  ▶", font_size = 23, callback = on_done } }, 1, 72))
+    if o.notebook then
+        local back = function() self:showNotebook(o.notebook.page, o.notebook.tab) end
+        return self:render("Sổ tay", nil, back, children,
+            self:buttons({ { text = "◀  QUAY LẠI SỔ TAY", font_size = 23, callback = back } }, 1, 72))
+    end
+    local row = { { text = "TIẾP TỤC  ▶", font_size = 23, callback = self:unlocked(function() self:nextStep() end) } }
+    if o.known then
+        table.insert(row, 1, { text = "ĐÃ BIẾT TỪ NÀY", font_size = 21, callback = self:unlocked(function() self:knowWord(c) end) })
+    end
+    self:render(self:runTitle(), nil, function() self:quitRun() end, children, self:buttons(row, #row, 72), self:maybeFlash())
+    self:lockTaps()
 end
 
--- One question; `step` belongs to a session (learning) or a test (no feedback until the end).
-function Journey:showQuestion(q, step, title, on_answer)
-    local labels = {}
-    for n, opt in ipairs(q.options) do labels[n] = string.char(64 + n) .. ".  " .. opt end
-    local fsizes = answer_fonts(self, labels, 20, 18)
-    local rows = {}
-    for n in ipairs(q.options) do -- always 2 x 2, one font size for all four
-        rows[n] = { text = labels[n], align = "left", font_size = fsizes[n],
-            callback = function()
-                if self.answer_lock then return end -- a double tap on the previous screen must not answer this question
-                (on_answer or function(c) self:onAnswer(q, step, c) end)(n)
-            end }
-    end
-    local body = {
-        self:text(KIND[q.kind], 15, { bold = true, color = GRAY }),
-        self:gap(6),
-        self:rich(q.text, 30),
-    }
-    if q.hint then
-        table.insert(body, self:gap(10))
-        table.insert(body, self:text(q.hint, 19, { color = GRAY }))
-    end
-    local s = self.session
-    local dest = self.idx[q.card.w] and self.idx[q.card.w].dest
-    local children = { self:card(body) }
-    if dest then
-        local t = dest.topics and dest.topics[q.card.tp]
-        table.insert(children, 1, self:topicPicture(dest.id, t and t.name_up or dest.name_up or dest.name, topic_key(dest, q.card.tp)))
-    end
-    self:render(title or (s and ("Luyện tập  ·  " .. self:stepTitle()) or "Luyện tập"), nil,
-        function() self:showHome() end, children, self:buttons(rows, 2, 78))
-    self.answer_lock = true
-    UIManager:scheduleIn(0.5, function() self.answer_lock = false end)
-end
-
-function Journey:onAnswer(q, step, choice)
-    local s = self.session
-    local correct = choice == q.answer
-    local today = self:today()
-    L.answer(self.st, q.card.w, correct, today, step.first)
-    s.total = s.total + 1
-    if correct then s.right = s.right + 1
-    elseif not s.requeued[q.card.w] then -- one more try at the end, with the Vietnamese hint
-        s.requeued[q.card.w] = true
-        table.insert(s.steps, { type = "q", w = q.card.w, kind = "cloze_vi", first = true })
-    end
-    self:save()
-    self:showFeedback(q, choice, correct, function() self:nextStep() end)
-end
-
--- Fill the blank with the answer in bold.
-local function filled(q)
-    if q.kind == "meaning" then return q.card.ex2, q.card.ex2_vi end
-    return (q.card.cz:gsub("___", "*" .. q.card.cz_a:gsub("%%", "%%%%") .. "*", 1)), q.card.cz_vi
-end
-
-function Journey:showFeedback(q, choice, correct, on_next)
+-- After a wrong answer: the right answer in its sentence, with the translation.
+function Journey:showFeedback(q, choice)
     local c = q.card
-    local verdict = correct and string.format("ĐÚNG RỒI!   +%d XP", L.XP.right) or "CHƯA ĐÚNG, NHỚ LẠI NHÉ"
     local sentence, sentence_vi = filled(q)
-    local word = self:card({
-        self:text(c.w, 34, { bold = true }),
-        self:text((c.ipa or "") .. "   ·   " .. (POS_VI[c.pos] or c.pos or ""), 17, { color = GRAY }),
-        self:gap(4),
-        self:text(c.vi, 23, { bold = true }),
-    })
-    local ctx = {
-        self:text("TRONG CÂU NÀY", 14, { bold = true, color = GRAY }),
-        self:gap(4),
-        self:rich(sentence, 22),
-        self:gap(4),
-        self:text(sentence_vi or "", 18, { color = GRAY }),
-    }
-    if not correct then
-        table.insert(ctx, self:gap(10))
-        table.insert(ctx, self:text("Bạn chọn: " .. q.options[choice] .. "   ·   Đáp án: " .. q.options[q.answer], 18, { bold = true }))
-    end
-    table.insert(ctx, self:gap(12))
-    table.insert(ctx, self:text("VÍ DỤ KHÁC", 14, { bold = true, color = GRAY }))
-    table.insert(ctx, self:gap(4))
-    table.insert(ctx, self:rich(q.kind == "meaning" and c.ex or c.ex2, 19))
-    table.insert(ctx, self:text(q.kind == "meaning" and c.ex_vi or c.ex2_vi, 16, { color = GRAY }))
-    self:render(self.session and ("Luyện tập  ·  " .. self:stepTitle()) or "Luyện tập", nil, function() self:showHome() end, {
-        self:card({ self:text(verdict, 26, { bold = true, align = "center" }) }, { invert = true }),
-        word,
-        self:card(ctx, { thin = true }),
-    }, self:buttons({ { text = "TIẾP TỤC  ▶", font_size = 23, callback = on_next } }, 1, 72))
+    local other, other_vi = c.ex2, c.ex2_vi -- a second sentence with the word
+    if sentence == c.ex2 then other, other_vi = c.ex, c.ex_vi end
+    local picked = q.options[choice]
+    local mixed = self.idx[picked] -- picked another word of the game: say what it means, so the two don't blur
+    if mixed then picked = picked .. " (" .. mixed.card.vi .. ")" end
+    local s = self.st.words[c.w]
+    local often = s and s.x >= 3 and string.format("Bạn đã sai từ này %d lần: nó nằm trong Sổ tay › Hay quên.", s.x)
+    self:render(self:runTitle(), nil, function() self:quitRun() end, {
+        self:progress(),
+        self:card({
+            self:text("CHƯA ĐÚNG", 26, { bold = true, align = "center" }),
+            self:text("Bạn chọn: " .. picked .. "   ·   Đáp án: " .. q.options[q.answer], 18, { align = "center" }),
+            often and self:text(often, 16, { align = "center" }) or nil,
+        }, { invert = true, pad = px(10) }),
+        self:card({
+            self:text(c.w, 34, { bold = true }),
+            self:text((c.ipa or "") .. "   ·   " .. (POS_VI[c.pos] or c.pos or ""), 17, { color = GRAY }),
+            self:gap(4),
+            self:text(c.vi, 23, { bold = true }),
+        }),
+        self:card({
+            self:text("TRONG CÂU NÀY", 14, { bold = true, color = GRAY }),
+            self:gap(4),
+            self:rich(sentence, 22),
+            self:gap(4),
+            self:text(sentence_vi or "", 18, { color = GRAY }),
+            self:gap(12),
+            self:text("VÍ DỤ KHÁC", 14, { bold = true, color = GRAY }),
+            self:gap(4),
+            self:rich(other, 19),
+            self:text(other_vi, 16, { color = GRAY }),
+        }, { thin = true }),
+    }, self:buttons({ { text = "TIẾP TỤC  ▶", font_size = 23, callback = self:unlocked(function() self:nextStep() end) } }, 1, 72),
+        self:maybeFlash())
+    self:lockTaps()
 end
 
-function Journey:finishSession()
-    local s, st = self.session, self.st
+-- Matching: the lesson's words on the left, their meanings (shuffled) on the right; tap one of each to pair them.
+-- Once all are paired, the rows show each word next to its meaning.
+function Journey:showMatch(step)
+    local r = self.run
+    local mt = r.match
+    if not mt or mt.step ~= step then
+        local left, right = {}, {}
+        for i, w in ipairs(step.words) do left[i], right[i] = w, w end
+        shuffle(left)
+        repeat shuffle(right) until #right < 3 or (function()
+            for i = 1, #right do if right[i] ~= left[i] then return true end end
+        end)()
+        mt = { step = step, left = left, right = right, done_l = {}, done_r = {}, matched = 0, mistakes = 0 }
+        r.match = mt
+    end
+    local sep = px(10)
+    local cw = math.floor((self.card_w - sep) / 2)
+    local th = px(self.layout.tile)
+    local function tile(side, i)
+        local w = side == "L" and mt.left[i] or mt.right[i]
+        local done = side == "L" and mt.done_l[i] or (side == "R" and mt.done_r[i])
+        local picked = mt.pick and mt.pick.side == side and mt.pick.i == i
+        local border = done and Size.border.thin or Size.border.thick
+        local pad = px(8)
+        local iw, ih = cw - 2 * (pad + border), th - 2 * (pad + border)
+        local label = TextBoxWidget:new{ text = side == "L" and w or self.idx[w].card.vi, width = iw, alignment = "center",
+            face = Font:getFace("cfont", side == "L" and 21 or 18), bold = side == "L",
+            fgcolor = done and not mt.complete and Blitbuffer.COLOR_GRAY_9 or nil }
+        local f = FrameContainer:new{ width = cw, height = th, bordersize = border, radius = Size.radius.window, padding = pad,
+            background = Blitbuffer.COLOR_WHITE, invert = picked,
+            CenterContainer:new{ dimen = Geom:new{ w = iw, h = ih }, label } }
+        if done or mt.complete then return f end
+        return Tap:new{ callback = function() self:onTile(side, i) end, f }
+    end
+    local grid = VerticalGroup:new{ align = "left" }
+    for i = 1, #mt.left do
+        if i > 1 then table.insert(grid, VerticalSpan:new{ width = px(8) }) end
+        table.insert(grid, hgroup({ tile("L", i), HorizontalSpan:new{ width = sep }, tile("R", i) }, "top"))
+    end
+    local note = mt.note or " "
+    r.flash = nil
+    local head = self:card({
+        self:text("GHÉP TỪ VỚI NGHĨA", 15, { bold = true, color = GRAY }),
+        self:gap(4),
+        self:text("Chạm một từ tiếng Anh, rồi chạm nghĩa của nó.", 17, { color = mt.complete and nil or GRAY }),
+        self:gap(4),
+        self:text(note, 19, { bold = true }),
+    }, { invert = mt.complete })
+    local bottom = mt.complete and self:buttons({ { text = "TIẾP TỤC  ▶", font_size = 23,
+        callback = self:unlocked(function() r.match = nil; self:nextStep() end) } }, 1, 72) or nil
+    self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), head, grid }, bottom)
+    if mt.complete then self:lockTaps() end
+end
+
+function Journey:onTile(side, i)
+    local r = self.run
+    local mt = r.match
+    if not mt.pick or mt.pick.side == side then -- first pick, or a change of mind on the same side
+        mt.pick, mt.note = { side = side, i = i }, nil
+        return self:showMatch(mt.step)
+    end
+    local li = side == "L" and i or mt.pick.i
+    local ri = side == "R" and i or mt.pick.i
+    local lw, rw = mt.left[li], mt.right[ri]
+    mt.pick = nil
+    if self.idx[lw].card.vi == self.idx[rw].card.vi then -- same meaning counts (two words can share one)
+        mt.done_l[li], mt.done_r[ri], mt.matched = true, true, mt.matched + 1
+        mt.note = "✓  " .. lw .. " = " .. self.idx[lw].card.vi
+        if mt.matched == #mt.left then
+            mt.complete = true
+            for j, w in ipairs(mt.step.words) do mt.left[j], mt.right[j] = w, w end -- each word next to its meaning
+            local right = mt.mistakes == 0
+            L.score(self.st, right)
+            self:graded(right)
+            r.flash = nil
+            mt.note = right and string.format("GHÉP ĐÚNG HẾT!  +%d", L.XP.right)
+                or string.format("XONG! Sai %d lần, lần sau sẽ tốt hơn.", mt.mistakes)
+            self:save()
+        end
+    else
+        mt.mistakes = mt.mistakes + 1
+        L.miss(self.st, lw)
+        mt.note = "✗  " .. lw .. " không có nghĩa là «" .. self.idx[rw].card.vi .. "»"
+    end
+    self:showMatch(mt.step)
+end
+
+function Journey:achievementsNow()
+    local r = self.run
+    return L.check_achievements(self.st, self.ach_list, {
+        hour = tonumber(os.date("%H")), gap = self.gap_days, session_right = r.right, session_total = r.total,
+        nwords = #self.all, nmaps = #self.maps, best = Streak.get().best }, self:today())
+end
+
+function Journey:finishLesson()
+    local r, st = self.run, self.st
     local today = self:today()
-    local due_left = #L.due(st, today)
-    local cur = Data[L.current(st, Data)]
-    local learned, _, total = L.dest_progress(st, cur)
-    local new_left = math.min(math.max(0, st.goal - (st.today.day == today and st.today.learned or 0)), total - learned)
-    local goal = L.finish_day(st, today, due_left, new_left)
+    local m = self.maps[r.map]
     st.sessions = (st.sessions or 0) + 1
-    local new_ach = L.check_achievements(st, {
-        hour = tonumber(os.date("%H")), gap = self.gap_days, session_right = s.right, session_total = s.total,
-        nwords = #self.all, ndest = #Data, best = Streak.get().best }, today)
+    if r.kind == "retry" then st.retry = nil end
+    local ndue = #L.due(st, today)
+    local goal = L.finish_day(st, today, L.totals(st) >= #self.all, ndue)
+    local new_ach = self:achievementsNow()
     self:save()
+    local titles = { review = "Ôn tập xong!", retry = "Ôn xong từ sai!" }
+    local labels = { review = "ÔN TẬP XONG", retry = "ÔN XONG, LÀM LẠI BÀI KIỂM TRA NHÉ" }
+    local third = r.kind == "lesson" and (r.guesses > 0 and { string.format("%d/%d", r.guessed, r.guesses), "đoán đúng" }
+        or { tostring(r.learned), "từ mới" }) or { tostring(r.total), "câu đã ôn" }
     self:showResult({
-        title = "Hoàn thành buổi học!",
-        label = goal and "ĐẠT MỤC TIÊU HÔM NAY" or "HOÀN THÀNH",
-        stats = { { string.format("%d/%d", s.right, s.total), "câu đúng" }, { tostring(s.learned), "từ mới" },
-            { "+" .. thousands(st.xp - s.xp0), "XP" }, { tostring((Streak.current())), "ngày liên tiếp" } },
-        note = goal and string.format("Mục tiêu hôm nay xong! +%d XP thưởng.", L.XP.goal) or
-            (due_left > 0 and string.format("Còn %d từ cần ôn, bấm học tiếp khi rảnh nhé.", due_left) or nil),
+        title = titles[r.kind] or string.format("Xong bài %d!", r.lesson),
+        map = m, label = labels[r.kind] or string.format("HOÀN THÀNH BÀI %d/%d", r.lesson, #L.lessons(m)),
+        stats = { { "+" .. thousands(st.xp - r.xp0), "điểm" },
+            { string.format("%d%%", r.total > 0 and math.floor(100 * r.right / r.total + 0.5) or 100), "câu đúng" },
+            third, { tostring((Streak.current())), "ngày liên tiếp" } },
+        goal = { text = goal and string.format("✓ Xong mục tiêu hôm nay!  +%d điểm thưởng", L.XP.goal) or self:goalLine(),
+            ratio = self:dayProgress() },
         achievements = new_ach,
     })
-    self.session = nil
 end
 
--- Result screen for sessions, quizzes and tests. r: { title, label, stats, note, achievements, stamp, extra_buttons }
-function Journey:showResult(r)
-    local dest = Data[self.st.current]
-    local cards = {}
-    if r.stamp then
-        local pic = self:art("stamp/" .. r.stamp .. (r.stamp_on and ".png" or "_off.png"), px(150), px(150))
-        table.insert(cards, self:card({ hgroup({
-            pic or HorizontalSpan:new{ width = 0 }, HorizontalSpan:new{ width = px(14) },
-            vgroup({ self:text(r.label, 26, { bold = true, width = self.inner_w - px(164) }),
-                self:text(r.sublabel or "", 18, { width = self.inner_w - px(164) }) }),
-        }) }))
+function Journey:finishTest()
+    local r, st = self.run, self.st
+    local m = self.maps[r.map]
+    local before = st.passed[m.id] or 0
+    local got, first
+    if r.skip then -- a test to skip the chặng: no retry lesson if it fails, the lessons are still there
+        got = L.finish_skip(st, m, r.right, r.total, self:today())
+        first = got > 0
     else
-        table.insert(cards, self:topicPicture(dest.id, r.label, topic_key(dest, next_topic(self.st, dest))))
+        got, first = L.finish_test(st, m, r.right, r.total)
+        if got > 0 then
+            st.retry = nil
+        elseif before == 0 then -- the missed words come back as cards and questions before the next try
+            st.retry = { map = m.id, missed = r.missed }
+        end
     end
-    table.insert(cards, self:stats(r.stats))
-    if r.note then table.insert(cards, self:card({ self:text(r.note, 18, { align = "center" }) }, { thin = true })) end
-    for i, a in ipairs(r.achievements or {}) do
+    local new_ach = self:achievementsNow()
+    self:save()
+    local nxt = self.maps[r.map + 1]
+    local note
+    if r.skip then
+        note = got > 0 and ("Vượt chặng! Từ chưa học của chặng được tính là đã biết, 4 ngày nữa ôn lại."
+                .. (nxt and string.format(" Mở chặng %d: %s.", r.map + 1, nxt.topic.name) or ""))
+            or string.format("Chưa vượt được (cần đúng %d/%d câu). Cứ học từng bài nhé!", math.ceil(L.SKIP_PASS * r.total), r.total)
+    elseif got == 0 then
+        note = before > 0 and ("Chặng này vẫn giữ kỷ lục " .. stars(before) .. ".")
+            or string.format("Cần đúng %d/%d câu để qua chặng. Ôn lại %d từ sai rồi làm lại nhé.",
+                math.ceil(L.TEST_PASS * r.total), r.total, #r.missed)
+    elseif first then
+        note = nxt and string.format("Mở chặng %d: %s (%s)", r.map + 1, nxt.topic.name, HALF[nxt.half]) or "Bạn đã đi hết hành trình!"
+    else
+        note = got > before and "Kỷ lục mới của chặng đã được lưu." or ("Kỷ lục của chặng vẫn là " .. stars(before) .. ".")
+    end
+    self:showResult({
+        title = "Kết quả kiểm tra",
+        map = m, label = got > 0 and string.format("%s CHẶNG %d!  %s", r.skip and "VƯỢT" or "QUA", r.map, stars(got))
+            or (r.skip and "CHƯA VƯỢT ĐƯỢC" or "CHƯA QUA"),
+        stats = { { string.format("%d/%d", r.right, r.total), "câu đúng" }, { "+" .. thousands(st.xp - r.xp0), "điểm" },
+            { tostring((Streak.current())), "ngày liên tiếp" } },
+        note = note, achievements = new_ach,
+    })
+end
+
+-- Result of a lesson or test. o: { title, map, label, stats, goal = { text, ratio }, note, achievements, buttons, go_on }
+function Journey:showResult(o)
+    self.run = nil
+    local cards = {}
+    local h = math.floor((self.card_w - 2 * Size.border.thick) * 480 / 1188)
+    table.insert(cards, self:card({ self:picture(o.map, h, o.label, nil, o.map.topic.name) }, { pad = 0 }))
+    table.insert(cards, self:stats(o.stats))
+    if o.goal then
+        table.insert(cards, self:card({ self:text(o.goal.text, 19, { bold = true }), self:gap(6), self:bar(o.goal.ratio) }, { thin = true }))
+    end
+    if o.note then table.insert(cards, self:card({ self:text(o.note, 19, { align = "center" }) }, { thin = true })) end
+    for i, a in ipairs(o.achievements or {}) do
         if i > 3 then break end
-        local pic = self:art("badge/" .. a[4] .. ".png", px(90), px(90))
+        local pic = self:art(a[4] .. ".png", px(90), px(90))
         table.insert(cards, self:card({ hgroup({
             pic or HorizontalSpan:new{ width = 0 }, HorizontalSpan:new{ width = px(14) },
             vgroup({ self:text("THÀNH TÍCH MỚI!", 14, { bold = true, color = GRAY, width = self.inner_w - px(104) }),
@@ -689,203 +1085,86 @@ function Journey:showResult(r)
                 self:text(a[3], 16, { width = self.inner_w - px(104) }) }),
         }) }, { thin = true }))
     end
-    local rows = r.buttons or {}
-    table.insert(rows, { text = "VỀ TRANG CHÍNH", callback = function() self:showHome() end })
-    while self:render(r.title, nil, function() self:showHome() end, cards, self:buttons(rows, 1, 64), "flashui") < 0 and #cards > 2 do
-        table.remove(cards) -- too many new achievements for one screen: the passport lists them all anyway
-    end
-end
-
----- quick practice and stop tests -------------------------------------------------------------------------------
-
--- Runs a list of questions without feedback in between; on_end(right, wrong_list).
-function Journey:runQuiz(qs, title, on_end)
-    local i, right, wrong = 0, 0, {}
-    local today = self:today()
-    local function ask()
-        i = i + 1
-        local q = qs[i]
-        if not q then return on_end(right, wrong) end
-        self:showQuestion(q, nil, string.format("%s  ·  Câu %d/%d", title, i, #qs), function(choice)
-            local ok = choice == q.answer
-            L.answer(self.st, q.card.w, ok, today, true)
-            if ok then right = right + 1 else table.insert(wrong, { q = q, choice = choice }) end
-            self:save()
-            ask()
-        end)
-    end
-    self.gap_days = L.touch(self.st, today)
-    Streak.touch()
-    self.session = nil
-    ask()
-end
-
-function Journey:mistakesText(wrong)
-    local parts = {}
-    for n, m in ipairs(wrong) do
-        local sentence, vi = filled(m.q)
-        table.insert(parts, string.format("%d) %s — %s\n%s\n%s\nBạn chọn: %s · Đáp án: %s", n, m.q.card.w, m.q.card.vi,
-            sentence:gsub("%*", ""), vi or "", m.q.options[m.choice], m.q.options[m.q.answer]))
-    end
-    return table.concat(parts, "\n\n")
-end
-
--- 15 questions on words already learned: extra practice, no stamp.
-function Journey:startQuiz()
-    local words = {}
-    for w in pairs(self.st.words) do if self.idx[w] then table.insert(words, w) end end
-    if #words < 4 then
-        UIManager:show(InfoMessage:new{ text = "Học ít nhất 4 từ rồi luyện nhé!", timeout = 3 })
-        return
-    end
-    table.sort(words)
-    for k = #words, 2, -1 do local j = math.random(k); words[k], words[j] = words[j], words[k] end
-    local qs = {}
-    for k = 1, math.min(15, #words) do
-        local e = self.idx[words[k]]
-        table.insert(qs, L.question(e.card, k % 2 == 0 and "meaning" or "cloze", e.dest, self.all))
-    end
-    local xp0 = self.st.xp
-    self:runQuiz(qs, "Luyện thêm", function(right, wrong)
-        local new_ach = L.check_achievements(self.st, { hour = tonumber(os.date("%H")), gap = self.gap_days,
-            session_right = right, session_total = #qs, nwords = #self.all, ndest = #Data, best = Streak.get().best }, self:today())
-        self:save()
-        local buttons = {}
-        if #wrong > 0 then
-            table.insert(buttons, { text = string.format("XEM %d CÂU SAI", #wrong), callback = function()
-                UIManager:show(TextViewer:new{ title = "Câu sai", text = self:mistakesText(wrong) }) end })
-        end
-        self:showResult({ title = "Luyện thêm xong!", label = right == #qs and "KHÔNG SAI CÂU NÀO!" or "XONG",
-            stats = { { string.format("%d/%d", right, #qs), "câu đúng" }, { "+" .. thousands(self.st.xp - xp0), "XP" },
-                { tostring((Streak.current())), "ngày liên tiếp" } },
-            achievements = new_ach, buttons = buttons })
-    end)
-end
-
-function Journey:showTestMenu(di)
-    local st = self.st
-    di = di or st.current
-    local dest = Data[di]
-    local ready, left = L.test_ready(st, dest)
-    local best = st.tests[dest.id] or 0
-    local pic = self:art("stamp/" .. dest.id .. (st.stamps[dest.id] and ".png" or "_off.png"), px(170), px(170))
-    local info = ready and string.format("%d câu điền từ và hiểu nghĩa về các từ của chặng. Đúng từ %d%% là qua chặng, nhận con dấu "
-        .. "và mở chặng tiếp theo.", math.min(L.TEST_SIZE, #dest.words), math.floor(L.TEST_PASS * 100))
-        or string.format("Học hết các từ của chặng để mở bài kiểm tra (còn %d từ). Trong lúc chờ, bạn có thể luyện thêm "
-        .. "với các từ đã học.", left)
-    local card = self:card({ hgroup({
-        pic or HorizontalSpan:new{ width = 0 }, HorizontalSpan:new{ width = px(14) },
-        vgroup({
-            self:text("KIỂM TRA CHẶNG " .. di, 15, { bold = true, color = GRAY, width = self.inner_w - px(184) }),
-            self:text(dest.name, 30, { bold = true, width = self.inner_w - px(184) }),
-            self:text(best > 0 and ("Kỷ lục: " .. stars(best)) or (st.stamps[dest.id] and "Đã có dấu" or "Chưa có con dấu"),
-                18, { width = self.inner_w - px(184) }),
-        }),
-    }), self:gap(12), self:text(info, 18) })
     local rows = {}
-    if ready then
-        table.insert(rows, { text = "BẮT ĐẦU KIỂM TRA  ▶", font_size = 23, callback = function() self:startTest(di) end })
+    for _, b in ipairs(o.buttons or {}) do table.insert(rows, b) end
+    local nxt = o.go_on ~= false and self:nextAction()
+    if nxt then
+        table.insert(rows, { text = (nxt.k and not nxt.review) and string.format("HỌC TIẾP  ·  BÀI %d  ▶", nxt.k) or nxt.label,
+            font_size = 22, callback = nxt.action })
     end
-    table.insert(rows, { text = "LUYỆN THÊM 15 CÂU (TỪ ĐÃ HỌC)", callback = function() self:startQuiz() end })
     table.insert(rows, { text = "VỀ TRANG CHÍNH", callback = function() self:showHome() end })
-    self:render("Kiểm tra", nil, function() self:showHome() end, { card }, self:buttons(rows, 1, 64))
+    for _, b in ipairs(rows) do b.callback = self:unlocked(b.callback) end -- the last answer's double tap lands here
+    while self:render(o.title, nil, function() self:showHome() end, cards, self:buttons(rows, 1, 64), "flashui") < 0 and #cards > 2 do
+        table.remove(cards) -- too many new achievements for one screen: the achievements screen lists them all anyway
+    end
+    self:lockTaps(0.8)
 end
 
-function Journey:startTest(di)
-    local dest = Data[di]
-    local qs = L.test_questions(dest, self.all)
-    local xp0 = self.st.xp
-    self:runQuiz(qs, "Kiểm tra " .. dest.name, function(right, wrong)
-        local need = math.ceil(L.TEST_PASS * #qs)
-        local star, first = L.finish_test(self.st, dest, right, #qs)
-        local new_ach = L.check_achievements(self.st, { hour = tonumber(os.date("%H")), gap = self.gap_days,
-            session_right = right, session_total = #qs, nwords = #self.all, ndest = #Data, best = Streak.get().best }, self:today())
-        if first then self.st.current = L.current(self.st, Data) end
-        self:save()
-        local buttons = {}
-        if #wrong > 0 then
-            table.insert(buttons, { text = string.format("XEM %d CÂU SAI", #wrong), callback = function()
-                UIManager:show(TextViewer:new{ title = "Câu sai", text = self:mistakesText(wrong) }) end })
-        end
-        if star == 0 then table.insert(buttons, { text = "LÀM LẠI", callback = function() self:startTest(di) end }) end
-        self:showResult({
-            title = "Kết quả kiểm tra", stamp = dest.id, stamp_on = star > 0,
-            label = star > 0 and ("QUA CHẶNG!  " .. stars(star)) or "CHƯA QUA",
-            sublabel = star > 0 and (first and (dest.name .. " đã đóng dấu vào hộ chiếu." .. (Data[di + 1] and (" Mở chặng mới: "
-                .. Data[di + 1].name .. "!") or "")) or "Kỷ lục mới đã được lưu.")
-                or string.format("Cần đúng %d/%d câu. Ôn lại rồi thử lần nữa nhé!", need, #qs),
-            stats = { { string.format("%d/%d", right, #qs), "câu đúng" }, { "+" .. thousands(self.st.xp - xp0), "XP" } },
-            achievements = new_ach, buttons = buttons,
-        })
-    end)
-end
-
----- map, passport, word book ------------------------------------------------------------------------------------
+---- map, achievements, notebook --------------------------------------------------------------------------------
 
 function Journey:showMap(page)
-    page = page or math.ceil(self.st.current / 5)
     local per = 5
-    local pages = math.ceil(#Data / per)
+    local cur = L.current(self.st, self.maps)
+    local pages = math.ceil(#self.maps / per)
+    page = math.max(1, math.min(page or math.ceil(cur / per), pages))
     local rows = {}
-    for i = (page - 1) * per + 1, math.min(#Data, page * per) do
-        local d = Data[i]
-        local open = L.unlocked(self.st, Data, i)
-        local learned, _, total = L.dest_progress(self.st, d)
-        local status = not open and "KHOÁ" or self.st.stamps[d.id] and ("ĐÃ ĐÓNG DẤU  " .. stars(self.st.tests[d.id] or 0))
-            or i == self.st.current and "ĐANG HỌC" or "MỞ"
-        local tw = self.inner_w - px(96) - px(14)
-        local pic = self:art("thumb/" .. d.id .. (open and ".png" or "_off.png"), px(96), px(96))
-        local content = hgroup({
-            pic or HorizontalSpan:new{ width = px(96) }, HorizontalSpan:new{ width = px(14) },
-            vgroup({
-                self:text(string.format("%d. %s", i, d.name), 23, { bold = true, width = tw, color = not open and GRAY or nil }),
-                self:text(d.theme_vi or "", 15, { width = tw, color = GRAY }),
-                self:gap(4),
-                self:text(open and string.format("%d/%d từ  ·  %s", learned, total, status) or "Thi qua chặng trước để mở khoá",
-                    16, { bold = true, width = tw }),
-            }),
-        })
+    for i = (page - 1) * per + 1, math.min(#self.maps, page * per) do
+        local m = self.maps[i]
+        local open = L.unlocked(self.st, self.maps, i)
+        local passed = self.st.passed[m.id]
+        local learned, _, total = L.map_progress(self.st, m)
+        local status = not open and "KHÓA  ·  qua chặng trước để mở" or passed and ("ĐÃ QUA  " .. stars(passed))
+            or string.format("ĐANG HỌC  ·  %d/%d từ", learned, total)
+        local ps = px(72)
+        local tw = self.inner_w - ps - px(14)
+        local pic = self:mapArt("thumb/", m, open and "" or "_off", ps, ps)
         local row = Tap:new{
             callback = function()
                 if not open then
-                    UIManager:show(InfoMessage:new{ text = "Thi qua chặng trước để mở khoá chặng này nhé!", timeout = 3 })
-                    return
+                    UIManager:show(InfoMessage:new{ text = "Qua bài kiểm tra của chặng trước để mở chặng này nhé!", timeout = 3 })
+                elseif not passed then
+                    self:showHome()
+                else
+                    UIManager:show(ConfirmBox:new{ text = string.format("Làm lại bài kiểm tra chặng %d để lấy thêm sao?", i),
+                        ok_text = "Làm bài", cancel_text = "Để sau", ok_callback = function() self:startTest(i) end })
                 end
-                local learned, _, total = L.dest_progress(self.st, d)
-                if learned >= total then return self:showTestMenu(i) end -- finished stop: (re)take its test
-                self.st.current = i
-                self:save()
-                self:showHome()
             end,
-            self:card({ content }, { thin = i ~= self.st.current, pad = px(8) }),
+            self:card({ hgroup({
+                pic or HorizontalSpan:new{ width = ps }, HorizontalSpan:new{ width = px(14) },
+                vgroup({
+                    self:text(string.format("%d. %s", i, m.topic.name), 21, { bold = true, width = tw, color = not open and GRAY or nil }),
+                    self:text(string.format("%s  ·  %s  ·  %d từ", HALF[m.half], m.common and "từ thông dụng" or ("khu " .. m.dest.name), total),
+                        15, { width = tw, color = GRAY }),
+                    self:gap(4),
+                    self:text(status, 16, { bold = true, width = tw }),
+                }),
+            }) }, { thin = i ~= cur, pad = px(8) }),
         }
         table.insert(rows, row)
     end
-    local nav = {}
-    if page > 1 then table.insert(nav, { text = "◀  TRANG TRƯỚC", callback = function() self:showMap(page - 1) end }) end
-    if page < pages then table.insert(nav, { text = "TRANG SAU  ▶", callback = function() self:showMap(page + 1) end }) end
-    table.insert(nav, { text = "VỀ TRANG CHÍNH", callback = function() self:showHome() end })
-    self:render(string.format("Bản đồ  ·  %d/%d", page, pages), nil, function() self:showHome() end, rows,
-        self:buttons(nav, #nav, 56))
+    local here = math.ceil(cur / per)
+    local function go(label, p) -- every button keeps its place; one that can't go anywhere does nothing
+        return { text = label, font_size = 18, callback = function() if p ~= page then self:showMap(p) end end }
+    end
+    local nav = { go("«  5", math.max(1, page - 5)), go("TRƯỚC", math.max(1, page - 1)), go("SAU", math.min(pages, page + 1)),
+        go("5  »", math.min(pages, page + 5)), go("ĐANG HỌC", here),
+        { text = "VỀ TRANG CHÍNH", font_size = 18, callback = function() self:showHome() end } }
+    local done = 0
+    for _, s in pairs(self.st.passed) do if s > 0 then done = done + 1 end end
+    self:render(string.format("Bản đồ  ·  trang %d/%d", page, pages), string.format("Đã qua %d/%d chặng", done, #self.maps),
+        function() self:showHome() end, rows, self:buttons(nav, 4, 52))
 end
 
--- tab: "stamps" | "badges"
-function Journey:showPassport(tab, page)
-    page = page or 1
+function Journey:showAchievements(page)
     local per, cols = 9, 3
-    local items = {}
-    if tab == "stamps" then
-        for i, d in ipairs(Data) do
-            local got = self.st.stamps[d.id]
-            items[i] = { "stamp/" .. d.id .. (got and ".png" or "_off.png"), d.name, got and stars(self.st.tests[d.id] or 0) or "chưa có" }
-        end
-    else
-        for i, a in ipairs(L.ACHIEVEMENTS) do
-            local got = self.st.ach[a[1]]
-            items[i] = { "badge/" .. a[4] .. (got and ".png" or "_off.png"), a[2], a[3] }
-        end
+    local items, got = {}, 0
+    for i, a in ipairs(self.ach_list) do
+        local has = self.st.ach[a[1]] ~= nil
+        if has then got = got + 1 end
+        items[i] = { a[4] .. (has and ".png" or "_off.png"), a[2], a[3] }
     end
     local pages = math.ceil(#items / per)
+    page = math.max(1, math.min(page or 1, pages))
     local gpad = px(6)
     local cw = math.floor((self.card_w - 2 * (gpad + Size.border.thin)) / cols)
     local grid = VerticalGroup:new{ align = "left" }
@@ -894,58 +1173,66 @@ function Journey:showPassport(tab, page)
         if (i - 1) % cols == 0 then row = HorizontalGroup:new{ align = "top" }; table.insert(grid, row); table.insert(grid, self:gap(10)) end
         local it = items[i]
         table.insert(row, vgroup({
-            self:art(it[1], px(120), px(120)) or VerticalSpan:new{ width = px(120) },
+            self:art(it[1], px(110), px(110)) or VerticalSpan:new{ width = px(110) },
             self:text(it[2], 16, { bold = true, align = "center", width = cw - px(8) }),
             self:text(it[3], 13, { align = "center", width = cw - px(8), color = GRAY }),
         }, "center"))
         table.insert(row, HorizontalSpan:new{ width = px(8) })
     end
-    local got = 0
-    for _, it in ipairs(items) do if not it[1]:find("_off") then got = got + 1 end end
-    local nav = {
-        { text = tab == "stamps" and "[ CON DẤU ]" or "CON DẤU", callback = function() self:showPassport("stamps") end },
-        { text = tab == "badges" and "[ THÀNH TÍCH ]" or "THÀNH TÍCH", callback = function() self:showPassport("badges") end },
-    }
-    local nav2 = {}
-    if page > 1 then table.insert(nav2, { text = "◀  TRƯỚC", callback = function() self:showPassport(tab, page - 1) end }) end
-    if page < pages then table.insert(nav2, { text = "SAU  ▶", callback = function() self:showPassport(tab, page + 1) end }) end
-    table.insert(nav2, { text = "VỀ TRANG CHÍNH", callback = function() self:showHome() end })
-    self:render(string.format("Hộ chiếu  ·  %d/%d %s", got, #items, tab == "stamps" and "con dấu" or "thành tích"), nil,
-        function() self:showHome() end, { self:buttons(nav, 2, 52), self:card({ grid }, { thin = true, pad = gpad, align = "center" }) },
-        self:buttons(nav2, #nav2, 52))
+    local nav = {}
+    if page > 1 then table.insert(nav, { text = "◀  TRƯỚC", callback = function() self:showAchievements(page - 1) end }) end
+    if page < pages then table.insert(nav, { text = "SAU  ▶", callback = function() self:showAchievements(page + 1) end }) end
+    table.insert(nav, { text = "VỀ TRANG CHÍNH", callback = function() self:showHome() end })
+    self:render(string.format("Thành tích  ·  %d/%d", got, #items), string.format("Trang %d/%d", page, pages),
+        function() self:showHome() end, { self:card({ grid }, { thin = true, pad = gpad, align = "center" }) },
+        self:buttons(nav, #nav, 56))
 end
 
--- Learned words in journey order; tap one to see its card.
-function Journey:showWords(page)
+-- Learned words; tap one to see its card. tab "all": in journey order; "weak": the ones missed most, to look at again.
+function Journey:showNotebook(page, tab)
+    tab = tab or "all"
     local list = {}
-    for _, d in ipairs(Data) do
-        for _, c in ipairs(d.words) do
-            if self.st.words[c.w] then table.insert(list, { c = c, d = d, s = self.st.words[c.w] }) end
+    for _, m in ipairs(self.maps) do
+        for _, c in ipairs(m.words) do
+            local s = self.st.words[c.w]
+            if s and (tab ~= "weak" or s.x > 0) then table.insert(list, { c = c, s = s, n = #list }) end
         end
     end
-    if #list == 0 then
-        UIManager:show(InfoMessage:new{ text = "Sổ từ còn trống. Học từ đầu tiên nào!", timeout = 3 })
+    if tab == "new" then -- the latest learned first
+        table.sort(list, function(a, b) if (a.s.t or 0) ~= (b.s.t or 0) then return (a.s.t or 0) > (b.s.t or 0) end return a.n > b.n end)
+    elseif tab == "weak" then
+        table.sort(list, function(a, b) if a.s.x ~= b.s.x then return a.s.x > b.s.x end return a.s.b < b.s.b end)
+    end
+    if #list == 0 and tab == "all" then
+        UIManager:show(InfoMessage:new{ text = "Sổ tay còn trống. Học bài đầu tiên nào!", timeout = 3 })
         return
     end
-    local per = 9
-    local pages = math.ceil(#list / per)
+    local per = 8
+    local pages = math.max(1, math.ceil(#list / per))
     page = math.max(1, math.min(page or 1, pages))
     local rows = {}
     for i = (page - 1) * per + 1, math.min(#list, page * per) do
         local e = list[i]
         local dots = string.rep("●", e.s.b) .. string.rep("○", #L.INTERVALS - e.s.b)
         table.insert(rows, { text = string.format("%s — %s   %s", e.c.w, e.c.vi, dots), align = "left", font_size = 19,
-            callback = function()
-                self:showLearn(e.c, e.d, function() self:showWords(page) end, "◀  QUAY LẠI SỔ TỪ", "Sổ từ")
-            end })
+            callback = function() self:showCard(e.c, { notebook = { page = page, tab = tab } }) end })
     end
+    if #rows == 0 then
+        table.insert(rows, { text = "Chưa có từ nào bạn hay quên. Giỏi lắm!", font_size = 19, callback = function() end })
+    end
+    local tabs = {
+        { text = tab == "all" and "[ TẤT CẢ ]" or "TẤT CẢ", callback = function() self:showNotebook(1, "all") end },
+        { text = tab == "new" and "[ MỚI HỌC ]" or "MỚI HỌC", callback = function() self:showNotebook(1, "new") end },
+        { text = tab == "weak" and "[ HAY QUÊN ]" or "HAY QUÊN", callback = function() self:showNotebook(1, "weak") end },
+    }
     local nav = {}
-    if page > 1 then table.insert(nav, { text = "◀  TRƯỚC", callback = function() self:showWords(page - 1) end }) end
-    if page < pages then table.insert(nav, { text = "SAU  ▶", callback = function() self:showWords(page + 1) end }) end
+    if page > 1 then table.insert(nav, { text = "◀  TRƯỚC", callback = function() self:showNotebook(page - 1, tab) end }) end
+    if page < pages then table.insert(nav, { text = "SAU  ▶", callback = function() self:showNotebook(page + 1, tab) end }) end
     table.insert(nav, { text = "VỀ TRANG CHÍNH", callback = function() self:showHome() end })
     local learned, mastered = L.totals(self.st)
-    self:render(string.format("Sổ từ  ·  %d từ  ·  %d thành thạo", learned, mastered), string.format("Trang %d/%d  ·  ● = độ nhớ", page, pages),
-        function() self:showHome() end, { self:buttons(rows, 1, 52) }, self:buttons(nav, #nav, 52))
+    self:render(string.format("Sổ tay  ·  %d từ  ·  %d từ đã thuộc", learned, mastered),
+        string.format("Trang %d/%d  ·  ● = mức độ nhớ", page, pages),
+        function() self:showHome() end, { self:buttons(tabs, 3, 52), self:buttons(rows, 1, 48) }, self:buttons(nav, #nav, 52))
 end
 
 ---- plugin -------------------------------------------------------------------------------------------------------
@@ -971,7 +1258,9 @@ function VocabQuest:addToMainMenu(menu_items)
 end
 
 function VocabQuest:onVocabQuestOpen()
-    UIManager:show(Journey:new{ path = self.path }, "full")
+    local j = Journey:new{ path = self.path }
+    UIManager:show(j, "full")
+    j:welcome()
     return true
 end
 

@@ -18,7 +18,7 @@ local function shuffled(list, rng)
     return t
 end
 
--- boss: { hp = per-round hp, rounds = n? }; pool: questions { q, options[4], answer (0-based), explain_vi, kind }
+-- boss: { hp = per-round hp, rounds = n? }; pool: questions { q, options[4], answer (0-based), explain_vi, more_vi, kind }
 -- rng(n) returns an integer in 1..n (defaults to math.random)
 -- deck: { order = {pool indices}, pos = n }, shared by every stage of a level and saved by the caller,
 --   so no question comes back (other stages, replays) until the whole pool has been shown.
@@ -48,7 +48,7 @@ function Game:nextQuestion()
     end
     local q = self.pool[d.order[d.pos]]
     local order = shuffled({ 1, 2, 3, 4 }, self.rng)
-    local cur = { q = q.q, kind = q.kind, explain = q.explain_vi, options = {} }
+    local cur = { q = q.q, kind = q.kind, explain = q.explain_vi, more = q.more_vi, options = {} }
     for shown, orig in ipairs(order) do
         cur.options[shown] = q.options[orig]
         if orig == q.answer + 1 then cur.answer = shown end
