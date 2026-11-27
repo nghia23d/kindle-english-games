@@ -30,9 +30,10 @@ local OLD_RANKS = { 0, 300, 1000, 2500, 5000, 9000, 15000 } -- before 27/11/2026
 L.COMMON_TOPIC = { id = "core", name = "Từ thông dụng", name_up = "TỪ THÔNG DỤNG" }
 
 ---- days ------------------------------------------------------------------------------------------------
--- Local calendar day number (noon avoids DST edges), so "today" flips at local midnight.
+-- Local day number of the study day (noon avoids DST edges). It starts at 4:00 in the morning, like the streak's
+-- (vq_streak): words learned at 23:50 are not due again at 00:20, after no night's sleep.
 function L.day(t)
-    local d = os.date("*t", t)
+    local d = os.date("*t", (t or os.time()) - 4 * 3600)
     return math.floor(os.time{ year = d.year, month = d.month, day = d.day, hour = 12 } / 86400)
 end
 
@@ -70,7 +71,10 @@ function L.migrate(st, maps, today)
 end
 
 local function today_rec(st, today)
-    if st.today.day ~= today then st.today = { day = today, learned = 0, reviewed = 0, done = false } end
+    -- a day number can step back once (the study day used to start at midnight, now at 4:00): that day goes on
+    if st.today.day ~= today and not (type(st.today.day) == "number" and st.today.day > today) then
+        st.today = { day = today, learned = 0, reviewed = 0, done = false }
+    end
     st.today.reviewed = st.today.reviewed or 0
     return st.today
 end
@@ -93,7 +97,7 @@ end
 
 -- First activity of a day moves the streak. Returns the gap in days since the last study day (nil on first ever).
 function L.touch(st, today)
-    if st.last == today then return 0 end
+    if st.last and today <= st.last then return 0 end -- the same day (or a step back: see today_rec)
     local gap = st.last and (today - st.last) or nil
     st.streak = (gap == 1) and st.streak + 1 or 1
     st.best = math.max(st.best or 0, st.streak)
@@ -451,7 +455,7 @@ end
 -- Vietnamese meanings of other words (same part of speech first) as wrong options for a meaning question,
 -- never one of a word easy to mix up with it (L.close).
 local function meaning_options(card, dest, all, rng)
-    local opts, seen = { card.vi }, { [card.vi] = true }
+    local opts, seen, src = { card.vi }, { [card.vi] = true }, { [card.vi] = card.w }
     local function take(pool, same_pos)
         local idx = {}
         for i = 1, #pool do idx[i] = i end
@@ -460,13 +464,13 @@ local function meaning_options(card, dest, all, rng)
             local c = pool[i]
             if #opts >= 4 then return end
             if c.w ~= card.w and not seen[c.vi] and (not same_pos or c.pos == card.pos) and not L.close(c, card) then
-                seen[c.vi] = true
+                seen[c.vi], src[c.vi] = true, c.w
                 table.insert(opts, c.vi)
             end
         end
     end
     take(dest.words, true); take(dest.words, false); take(all, false)
-    return opts
+    return opts, src
 end
 
 -- English words for a "vi2en" question: the word and three others of its place with the same part of speech and other senses.
@@ -498,7 +502,8 @@ function L.use_cloze(all, cloze)
     end
 end
 
--- kind: "new" (a new word: guess the meaning of the bold word in ex), "meaning" (the same with ex2),
+-- kind: "new" (a new word: guess the meaning of the bold word in ex), "meaning" (the same with ex2), "meaning1" (the
+-- same with ex again, a review from box 3 on),
 -- "vi2en" (the Vietnamese meaning: pick the English word), "cloze2" (fill the blank of ex2, its bold word removed),
 -- "cloze" (fill the blank of cz, English only: the translation comes after), "cloze_vi" (the same with the translation
 -- shown, kept for old saved steps), "recall" (ex2 with the word in bold, no options: say whether you remember it).
@@ -511,9 +516,9 @@ function L.question(card, kind, dest, all, rng)
         return q
     end
     local opts
-    if kind == "new" or kind == "meaning" then
-        q.text = kind == "new" and card.ex or card.ex2
-        opts = meaning_options(card, dest, all, rng)
+    if kind == "new" or kind == "meaning" or kind == "meaning1" then
+        q.text = kind == "meaning" and card.ex2 or card.ex
+        opts, q.src = meaning_options(card, dest, all, rng) -- src: meaning -> its English word
     elseif kind == "vi2en" then
         q.text = card.vi
         opts = word_options(card, dest, all, rng)
@@ -546,15 +551,20 @@ function L.review_kind(box, rng, last)
     for _, k in ipairs(KINDS) do -- box 1 skips the fill-the-blank its practice used
         if k ~= last and not (box <= 1 and k == "cloze") then kinds[#kinds + 1] = k end
     end
+    if box >= 3 and last ~= "meaning1" then kinds[#kinds + 1] = "meaning1" end -- the first example sentence again
     return kinds[rng(#kinds)]
 end
 
--- A review that asks for the English word (fill the blank, Vietnamese → English) is "think first" one time in three in
--- box 2 and two times in three from box 3 on: the prompt alone, its options only after a tap, so the word is recalled
--- before it can be recognised (and only such an answer can move a word two boxes, see L.answer).
+-- "Think first": the prompt alone, its options only after a tap, so the word (or its meaning) is recalled before it can
+-- be recognised. Questions that ask for the English word: one in three in box 2, two in three in box 3; meaning
+-- questions: two in three in box 3; every question from box 4 on, since only such an answer makes a word "đã thuộc"
+-- (box 5) or jumps two boxes (see L.answer).
 function L.think(box, kind, rng)
-    if box < 2 or not (kind == "cloze" or kind == "cloze2" or kind == "vi2en") then return false end
-    return (rng or math.random)(3) <= (box >= 3 and 2 or 1)
+    if box < 2 or kind == "recall" then return false end
+    if box >= 4 then return true end
+    local english = kind == "cloze" or kind == "cloze2" or kind == "vi2en"
+    if not english and box < 3 then return false end
+    return (rng or math.random)(3) <= ((box >= 3) and 2 or 1)
 end
 
 -- A missed word is asked again in another sentence than the one it was missed in.
@@ -719,7 +729,7 @@ end
 -- Record an answer. A right answer moves a due word up a box (one that isn't due yet, learned today or asked again in a
 -- test, keeps its schedule): two boxes, up to box 4, when it was overdue by its whole wait and recalled before seeing the
 -- options (think: a "think first" question); none for the first right answer after a miss, which waits its box's
--- interval again. A wrong answer moves the word down two boxes, due tomorrow.
+-- interval again; into box 5 ("đã thuộc") only with think. A wrong answer moves the word down two boxes, due tomorrow.
 function L.answer(st, w, correct, today, kind, think)
     local s = st.words[w]
     L.score(st, correct)
@@ -736,7 +746,10 @@ function L.answer(st, w, correct, today, kind, think)
                 s.lapse = nil
             else
                 local jump = think and s.b >= 2 and today - s.d >= L.INTERVALS[s.b]
-                s.b = math.min(jump and math.max(s.b + 1, math.min(s.b + 2, 4)) or s.b + 1, #L.INTERVALS)
+                local b = jump and math.max(s.b + 1, math.min(s.b + 2, 4)) or s.b + 1
+                local produced = think and (kind == "vi2en" or kind == "cloze" or kind == "cloze2")
+                if b >= L.MASTERED and not produced then b = s.b end -- "đã thuộc": the English word recalled first
+                s.b = math.min(b, #L.INTERVALS)
             end
             s.d = today + L.INTERVALS[s.b]
         end
@@ -811,7 +824,11 @@ function L.test_questions(st, m, all, rng, idx, today, skip)
             mine[#mine + 1] = { c = c, dest = m.dest, key = ((st.words[c.w] or {}).x or 0) * 1000 + rng(999) }
         end
     end
-    for w, s in pairs(st.words) do -- the error rate with chance, due words first: not the same few words every test
+    local ws = {}
+    for w in pairs(st.words) do ws[#ws + 1] = w end
+    table.sort(ws) -- a fixed order before the random draws below
+    for _, w in ipairs(ws) do -- the error rate with chance, due words first: not the same few words every test
+        local s = st.words[w]
         local e = idx and idx[w]
         if e and not here[w] and not (today and s.l == today) then
             older[#older + 1] = { c = e.card, dest = e.dest, key = 1000 * s.x / (s.n + 1) + rng(600) + (s.d <= (today or 0) and 300 or 0) }

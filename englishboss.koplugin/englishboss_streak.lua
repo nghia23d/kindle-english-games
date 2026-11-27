@@ -2,8 +2,10 @@
 local S = { KEY = "english_streak" }
 
 -- Local calendar day number (noon avoids DST edges).
+-- A study day starts at 4:00 in the morning: a session at 23:50 and one at 00:20 count as the same day.
+S.ROLLOVER = 4 * 3600
 function S.day(t)
-    local d = os.date("*t", t)
+    local d = os.date("*t", (t or os.time()) - S.ROLLOVER)
     return math.floor(os.time{ year = d.year, month = d.month, day = d.day, hour = 12 } / 86400)
 end
 
@@ -16,7 +18,7 @@ end
 -- Call whenever the player studies; counts today once. Returns the streak.
 function S.touch()
     local r, today = S.get(), S.day()
-    if r.last ~= today then
+    if not r.last or today > r.last then -- a step back (the day now starts at 4:00, it used to be midnight) is the same day
         r.streak = (r.last == today - 1) and r.streak + 1 or 1
         r.best = math.max(r.best, r.streak)
         r.last = today
@@ -40,7 +42,7 @@ function S.week()
     local r, today = S.get(), S.day()
     local studied = {}
     for _, d in ipairs(r.days) do studied[d] = true end
-    local monday = today - (os.date("*t").wday + 5) % 7
+    local monday = today - (today + 3) % 7 -- day 0 (1 Jan 1970) was a Thursday
     local out = {}
     for i, label in ipairs({ "T2", "T3", "T4", "T5", "T6", "T7", "CN" }) do
         local d = monday + i - 1

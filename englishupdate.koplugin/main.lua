@@ -42,8 +42,9 @@ function EnglishUpdate:check()
         local busy = InfoMessage:new{ text = "Đang kiểm tra bản mới…" }
         UIManager:show(busy)
         UIManager:forceRePaint()
-        local manifest, err = up:fetchManifest()
+        local manifest, err, stale = up:fetchManifest()
         UIManager:close(busy)
+        if not manifest and stale then return say("Game đã là bản mới nhất.", 3) end -- only older copies were found
         if not manifest then
             return say("Chưa tải được bản mới. Kiểm tra Wi‑Fi rồi thử lại.\n\n(" .. tostring(err) .. ")")
         end

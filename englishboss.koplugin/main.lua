@@ -20,7 +20,6 @@ local OverlapGroup = require("ui/widget/overlapgroup")
 local ProgressWidget = require("ui/widget/progresswidget")
 local Size = require("ui/size")
 local TextBoxWidget = require("ui/widget/textboxwidget")
-local TextViewer = require("ui/widget/textviewer")
 local TextWidget = require("ui/widget/textwidget")
 local TitleBar = require("ui/widget/titlebar")
 local UIManager = require("ui/uimanager")
@@ -436,7 +435,9 @@ function BattleScreen:onAnswer(choice)
     else
         verdict = string.format("SAI RỒI!  Bạn -%d máu", r.taken)
         self.line = boss.name .. ': "' .. pick(boss.taunts) .. '"'
-        table.insert(self.mistakes, { q = cur.q, right = cur.options[r.right], picked = cur.options[choice], explain = cur.explain, more = cur.more })
+        local copy = { q = cur.q, kind = cur.kind, explain = cur.explain, more = cur.more, options = {} }
+        for n, o in ipairs(cur.options) do copy.options[n] = o end
+        table.insert(self.mistakes, { cur = copy, right = r.right, picked = choice })
     end
     if r.state == "won" then return self:showVictory() end
     if r.state == "lost" then return self:showDefeat(cur, r) end
@@ -532,7 +533,8 @@ function BattleScreen:showVictory()
         table.insert(rows, { text = "MÀN TIẾP THEO  ▶", callback = self:unlocked(function() self:startStage(i + 1) end) })
     end
     if #self.mistakes > 0 then
-        table.insert(rows, { text = string.format("XEM LẠI %d CÂU SAI", #self.mistakes), callback = self:unlocked(function() self:showMistakes() end) })
+        table.insert(rows, { text = string.format("XEM LẠI %d CÂU SAI", #self.mistakes),
+            callback = self:unlocked(function() self:showMistakes(1, function() self:showVictory() end) end) })
     end
     table.insert(rows, { text = "VỀ BẢN ĐỒ", callback = self:unlocked(function() self:showMap() end) })
     G_reader_settings:flush() -- progress survives a crash or a hard reboot
@@ -556,7 +558,8 @@ function BattleScreen:showDefeat(cur, r)
     self.line = boss.name .. ': "' .. pick(boss.taunts) .. '"'
     local rows = { { -- one row, so the defeat screen has the same height budget as the answer screen
         { text = "ĐÁNH LẠI", callback = self:unlocked(function() self:startStage(self.stage) end) },
-        { text = string.format("CÂU SAI (%d)", #self.mistakes), callback = self:unlocked(function() self:showMistakes() end) },
+        { text = string.format("CÂU SAI (%d)", #self.mistakes),
+            callback = self:unlocked(function() self:showMistakes(1, function() self:showDefeat(cur, r) end) end) },
         { text = "BẢN ĐỒ", callback = self:unlocked(function() self:showMap() end) },
     } }
     -- same layout as the answer screen, the boss card carries the verdict
@@ -567,17 +570,23 @@ function BattleScreen:showDefeat(cur, r)
     self:lockTaps(0.8)
 end
 
--- Scrollable list of every wrong answer in this fight.
-function BattleScreen:showMistakes()
-    local parts = {}
-    for n, m in ipairs(self.mistakes) do
-        table.insert(parts, string.format("%d) %s\nBạn chọn: %s\nĐáp án đúng: %s\n%s%s", n, m.q, m.picked, m.right, m.explain or "",
-            (m.more and m.more ~= "") and ("\n" .. m.more) or ""))
+-- This fight's wrong answers, one a page, laid out like the answer screen (the whole question with the answer filled
+-- in, the bold labels, the short explanation; the rest behind GIẢI THÍCH THÊM). back: the screen to return to.
+function BattleScreen:showMistakes(i, back)
+    local n = #self.mistakes
+    local m = self.mistakes[i]
+    local function go(label, j) -- every button keeps its place; one that can't go anywhere does nothing
+        return { text = label, callback = self:unlocked(function() if j ~= i then self:showMistakes(j, back) end end) }
     end
-    UIManager:show(TextViewer:new{
-        title = string.format("Các câu sai  ·  %s", self.game.boss.name),
-        text = table.concat(parts, "\n\n"),
-    })
+    local more = m.cur.more and m.cur.more ~= "" and m.cur.more
+    local rows = {
+        { go("◀  TRƯỚC", math.max(1, i - 1)), go("SAU  ▶", math.min(n, i + 1)) },
+        { { text = "GIẢI THÍCH THÊM", callback = self:unlocked(function() if more then UIManager:show(InfoMessage:new{ text = more }) end end) },
+          { text = "QUAY LẠI", callback = self:unlocked(back) } },
+    }
+    self:render(string.format("Câu sai %d/%d  ·  %s", i, n, self.game.boss.name), nil, back,
+        { self:answerCard(m.cur, m.right, m.picked) }, self:buttons(rows, 2, 70))
+    self:lockTaps()
 end
 
 ---- plugin ------------------------------------------------------------------

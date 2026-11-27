@@ -79,7 +79,8 @@ end
 function U:fetchManifest()
     local key = (read(self.dir .. "/ota_key") or ""):match("%x+")
     if not key then return nil, "thiếu tệp ota_key" end
-    local first
+    local first, stale
+    local have = (self:installed() or {}).n
     for _, src in ipairs(self:sources()) do
         local base = src:gsub("%%s", "main")
         local body, sig = {}, {}
@@ -92,15 +93,21 @@ function U:fetchManifest()
         if ok then
             local okj, m = pcall(U.decode, body)
             if okj and type(m) == "table" and type(m.packages) == "table" then
-                local ref = type(m.ref) == "string" and m.ref:match("^[%w._-]+$") or "main" -- older manifests have no tag
-                self.base = src:gsub("%%s", ref)
-                return m
+                if type(have) == "number" and type(m.n) == "number" and m.n < have then
+                    -- signed but older than what is installed (a stale mirror, a replayed file): never go back
+                    ok, err, stale = nil, "bản trên máy chủ cũ hơn bản đang cài", true
+                else
+                    local ref = type(m.ref) == "string" and m.ref:match("^[%w._-]+$") or "main" -- older manifests have no tag
+                    self.base = src:gsub("%%s", ref)
+                    return m
+                end
+            else
+                err = "manifest.json không hợp lệ"
             end
-            err = "manifest.json không hợp lệ"
         end
         first = first or tostring(err)
     end
-    return nil, first
+    return nil, first, stale -- stale: only older versions were found, the device is up to date
 end
 
 function U:installed()
@@ -110,9 +117,12 @@ function U:installed()
     return ok and m or nil
 end
 
-function U:saveInstalled(m)
-    local f = io.open(self.dir .. "/installed.json", "wb")
-    if f then f:write(U.encode(m)); f:close() end
+function U:saveInstalled(m) -- written aside, then moved over the old one: never a half-written file
+    local path = self.dir .. "/installed.json"
+    local f = io.open(path .. ".tmp", "wb")
+    if not f then return end
+    f:write(U.encode(m)); f:close()
+    if not os.rename(path .. ".tmp", path) then os.remove(path); os.rename(path .. ".tmp", path) end
 end
 
 -- Folder a package lives in, or nil when it isn't on this device.
@@ -225,14 +235,29 @@ function U:apply(manifest, todo, progress)
         end
         t.tmp = tmp
     end
+    -- every file is in staging and checked: move them into place, each old file kept aside in staging, so a failure
+    -- part-way puts every file back as it was (all or nothing)
+    local moved = {}
     for _, t in ipairs(todo) do
         local target = t.dest .. "/" .. t.rel
         mkdirs(target:match("^(.*)/[^/]+$"))
-        os.remove(target)
-        local ok, err = os.rename(t.tmp, target)
-        if not ok then rmtree(stage); return nil, "không thay được " .. t.rel .. ": " .. tostring(err) end
+        local old = lfs.attributes(target, "mode") == "file" and (t.tmp .. ".old") or nil
+        local ok, err = true, nil
+        if old then ok, err = os.rename(target, old) end
+        if ok then ok, err = os.rename(t.tmp, target) end
+        if not ok then
+            if old and lfs.attributes(old, "mode") == "file" then os.rename(old, target) end
+            for k = #moved, 1, -1 do
+                local mv = moved[k]
+                os.remove(mv.target)
+                if mv.old then os.rename(mv.old, mv.target) end
+            end
+            rmtree(stage)
+            return nil, "không thay được " .. t.rel .. ": " .. tostring(err)
+        end
+        moved[#moved + 1] = { target = target, old = old }
     end
-    rmtree(stage)
+    rmtree(stage) -- the old copies go with it
     self:saveInstalled(manifest)
     return true
 end
@@ -282,8 +307,9 @@ function EnglishUpdate:check()
         local busy = InfoMessage:new{ text = "Đang kiểm tra bản mới…" }
         UIManager:show(busy)
         UIManager:forceRePaint()
-        local manifest, err = up:fetchManifest()
+        local manifest, err, stale = up:fetchManifest()
         UIManager:close(busy)
+        if not manifest and stale then return say("Game đã là bản mới nhất.", 3) end -- only older copies were found
         if not manifest then
             return say("Chưa tải được bản mới. Kiểm tra Wi‑Fi rồi thử lại.\n\n(" .. tostring(err) .. ")")
         end
