@@ -346,17 +346,11 @@ local function next_topic(st, dest)
     end
 end
 
--- Thin picture of the stop with a black label, on top of practice screens.
-function Journey:strip(dest_id, label, key)
-    local bw = self.card_w - 2 * Size.border.thick
-    local bh = math.floor(bw * 248 / 1188)
-    local over = OverlapGroup:new{ dimen = Geom:new{ w = bw, h = bh } }
-    local pic = key and self:art("strip/" .. key .. ".png", bw, bh) or self:art("strip/" .. dest_id .. ".png", bw, bh)
-    if pic then table.insert(over, pic) end
-    local c = self:chip(label, 16, { invert = true })
-    c.overlap_offset = { px(10), px(10) }
-    table.insert(over, c)
-    return self:card({ over }, { pad = 0 })
+-- The topic's picture with a black label: one size on every practice screen and on the result screen.
+-- It is the hero picture's own shape; the tightest question (of all words) still leaves 33 px above the answers.
+function Journey:topicPicture(dest_id, label, key)
+    local bh = math.floor((self.card_w - 2 * Size.border.thick) * 480 / 1188)
+    return self:card({ self:banner(dest_id, label, nil, bh, "hero/", key) }, { pad = 0 })
 end
 
 -- Flame, days in a row and this week's study days (shared with the other English games), on one compact row.
@@ -582,7 +576,7 @@ function Journey:showQuestion(q, step, title, on_answer)
     local children = { self:card(body) }
     if dest then
         local t = dest.topics and dest.topics[q.card.tp]
-        table.insert(children, 1, self:strip(dest.id, t and t.name_up or dest.name_up or dest.name, topic_key(dest, q.card.tp)))
+        table.insert(children, 1, self:topicPicture(dest.id, t and t.name_up or dest.name_up or dest.name, topic_key(dest, q.card.tp)))
     end
     self:render(title or (s and ("Luyện tập  ·  " .. self:stepTitle()) or "Luyện tập"), nil,
         function() self:showHome() end, children, self:buttons(rows, 2, 78))
@@ -681,8 +675,7 @@ function Journey:showResult(r)
                 self:text(r.sublabel or "", 18, { width = self.inner_w - px(164) }) }),
         }) }))
     else
-        local bh = math.floor((self.card_w - 2 * Size.border.thick) * 248 / 1188) -- the thin picture of the practice screens
-        table.insert(cards, self:card({ self:banner(dest.id, r.label, nil, bh, "strip/", topic_key(dest, next_topic(self.st, dest))) }, { pad = 0 }))
+        table.insert(cards, self:topicPicture(dest.id, r.label, topic_key(dest, next_topic(self.st, dest))))
     end
     table.insert(cards, self:stats(r.stats))
     if r.note then table.insert(cards, self:card({ self:text(r.note, 18, { align = "center" }) }, { thin = true })) end
