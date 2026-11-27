@@ -11,20 +11,21 @@ L.INTERVALS = { 1, 4, 12, 35, 100 }  -- days until the next review, by box 1..5
 L.MASTERED = 5                        -- box from which a word counts as mastered (it survived a 35-day wait)
 L.LESSON = 5                          -- new words per lesson
 L.MATCH = 4                           -- pairs in the matching game (fewer taps on e-ink)
-L.COMMON = 25                         -- words per "Từ thông dụng" chặng
+L.COMMON = 20                         -- words per "Từ thông dụng" chặng: about a day's goal, then its test
 L.GOAL = 20                           -- new words a day, as the user asked; more lessons can always follow
 L.EASE = { { 150, 5 }, { 80, 10 } }    -- words overdue from earlier days -> a smaller new-word goal that day, to catch up
 L.REVIEW_MIN, L.REVIEW_MAX = 5, 10    -- due reviews mixed into one lesson, keeping lessons short
 L.REVIEW_SESSION = 20                 -- reviews in a review-only lesson (20 new words a day need many reviews to stick)
 L.REVIEW_DAY = 120                    -- part of the daily goal: due reviews, up to this many a day
 L.REVIEW_FIRST = 150                  -- this many due (more than a day's worth): review before anything new
-L.SKIP_PASS = 0.9                     -- a test taken to skip a chặng's lessons passes at 90%
+L.SKIP_PASS, L.SKIP_SIZE = 0.9, 25    -- a test to skip a chặng's lessons: its words not learned yet (up to 25), 90% to pass
 L.TEST_SIZE, L.TEST_PASS = 15, 0.8
 L.XP = { learn = 5, right = 10, wrong = 2, guess = 0, goal = 30, test = 100, star = 50, combo = 5 } -- a wrong guess: no points, no penalty
 L.COMBO = 5                           -- every 5 right answers in a row: bonus points
 -- a day of the goal is about 1.500 points: Huyền thoại comes near the end of the journey
 L.RANKS = { { 0, "Tân binh" }, { 2000, "Lữ khách" }, { 8000, "Nhà thám hiểm" }, { 25000, "Hiệp sĩ chữ" },
     { 60000, "Học giả" }, { 120000, "Đại sư ngôn từ" }, { 220000, "Huyền thoại" } }
+local OLD_RANKS = { 0, 300, 1000, 2500, 5000, 9000, 15000 } -- before 27/11/2026 (same points per answer)
 L.COMMON_TOPIC = { id = "core", name = "Từ thông dụng", name_up = "TỪ THÔNG DỤNG" }
 
 ---- days ------------------------------------------------------------------------------------------------
@@ -44,12 +45,26 @@ function L.fresh()
         ach = {}, passed = {}, today = { day = -1, learned = 0, reviewed = 0, done = false } }
 end
 
--- Saved progress from the 14-stop version: a stop that was stamped passes its chặng whose words are all learned.
-function L.migrate(st, maps)
+-- Saved progress from older versions, run at every start (each step does its work once):
+-- a stop of the 14-stop version that was stamped passes its chặng whose words are all learned; the ranks once needed
+-- far fewer points, so a learner keeps the rank they had (points raised to its new threshold); a passed chặng whose
+-- words changed with an update has its new words reviewed from tomorrow, as after a skip test.
+function L.migrate(st, maps, today)
     for _, m in ipairs(maps) do
         if not st.passed[m.id] and st.stamps and st.stamps[m.dest.id] and not m.common and L.next_lesson(st, m) == nil then
             st.passed[m.id] = 1
         end
+        if (st.passed[m.id] or 0) > 0 and today then
+            for _, c in ipairs(m.words) do
+                if not st.words[c.w] then st.words[c.w] = { b = 1, d = today + L.INTERVALS[1], n = 0, x = 0, t = today } end
+            end
+        end
+    end
+    if not st.ranks2 then
+        for i = #OLD_RANKS, 1, -1 do
+            if st.xp >= OLD_RANKS[i] then st.xp = math.max(st.xp, L.RANKS[i][1]); break end
+        end
+        st.ranks2 = true
     end
 end
 
@@ -121,6 +136,47 @@ function L.overlap(a, b)
     return false
 end
 
+-- Words easy to mix up, for cards: a shared sense, a sense that starts another ("lừa" / "lừa gạt") or one named as the
+-- other's synonym (heal / recover). Never each other's wrong option, never in one lesson or matching, and the parts of
+-- a theme keep them apart.
+local function sense_set(c)
+    if not c._s then c._s = senses(c.vi) end
+    return c._s
+end
+local function prefix_set(c) -- every sense and each of its first words ("lừa gạt" -> "lừa", "lừa gạt")
+    if not c._p then
+        c._p = {}
+        for x in pairs(sense_set(c)) do
+            local i = 0
+            repeat
+                i = x:find(" ", i + 1, true)
+                c._p[i and x:sub(1, i - 1) or x] = true
+            until not i
+        end
+    end
+    return c._p
+end
+local function lower(c)
+    if not c._l then c._l = c.w:lower() end
+    return c._l
+end
+local function syn_set(c)
+    if not c._y then
+        c._y = {}
+        for p in ((c.syn or "") .. ","):gmatch("([^,;]+)[,;]") do
+            local w = p:gsub("%b()", ""):gsub("%*", ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+            if w ~= "" then c._y[w] = true end
+        end
+    end
+    return c._y
+end
+function L.close(a, b)
+    local pa, pb = prefix_set(a), prefix_set(b)
+    for x in pairs(sense_set(a)) do if pb[x] then return true end end
+    for y in pairs(sense_set(b)) do if pa[y] then return true end end
+    return syn_set(a)[lower(b)] or syn_set(b)[lower(a)] or false
+end
+
 -- Words that look alike (intense / intensive, bare / barely) are also taught in different lessons.
 function L.lookalike(a, b)
     a, b = a:lower(), b:lower()
@@ -137,6 +193,49 @@ local function slice(t, i, j)
     for k = i, j do out[#out + 1] = t[k] end
     return out
 end
+
+-- Swap words between groups (lessons, or the parts of a theme) so that no group holds two that clash, where a swap
+-- allows it; a swap partner of the same level first, so the groups keep their level.
+local function spread(groups, clash)
+    if #groups < 2 then return groups end
+    local near, all = {}, {} -- each word's clashing words, worked out once
+    for _, g in ipairs(groups) do for _, c in ipairs(g) do all[#all + 1] = c; near[c] = {} end end
+    for i = 1, #all do
+        for j = i + 1, #all do
+            if clash(all[i], all[j]) then near[all[i]][all[j]], near[all[j]][all[i]] = true, true end
+        end
+    end
+    local function bad(g, c, but) -- c clashes with a word of g other than `but`
+        if not next(near[c]) then return false end
+        for _, x in ipairs(g) do
+            if x ~= c and x ~= but and near[c][x] then return true end
+        end
+        return false
+    end
+    local function move(a, p, same_lv)
+        local g, c = groups[a], groups[a][p]
+        for b, h in ipairs(groups) do
+            if b ~= a then
+                for q, d in ipairs(h) do
+                    if (not same_lv or d.lv == c.lv) and not bad(g, d, c) and not bad(h, c, d) then
+                        g[p], h[q] = d, c
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
+    for _ = 1, 2 do
+        for a, g in ipairs(groups) do
+            for p = 1, #g do
+                if bad(g, g[p]) then local _ = move(a, p, true) or move(a, p, false) end
+            end
+        end
+    end
+    return groups
+end
+local function clash(x, c) return L.close(x, c) or L.lookalike(x.w, c.w) end
 
 -- easiest first, avoiding the places of the two chặng before and two "Từ thông dụng" in a row
 local function arrange(list)
@@ -156,6 +255,21 @@ local function arrange(list)
         out[#out + 1] = m
         table.insert(recent, 1, m.dest.id)
         last_common = m.common
+    end
+    -- the last ones may be left with one place only: swap such a chặng with the nearest earlier one that fits
+    local function fits(m, i, but)
+        for _, j in ipairs({ i - 1, i + 1 }) do
+            local n = j == but and out[i] or out[j]
+            if n and n ~= m and (n.dest.id == m.dest.id or (n.common and m.common)) then return false end
+        end
+        return true
+    end
+    for i = 2, #out do
+        if out[i].dest.id == out[i - 1].dest.id then
+            for j = i - 2, 1, -1 do
+                if fits(out[i], j, i) and fits(out[j], i, j) then out[i], out[j] = out[j], out[i]; break end
+            end
+        end
     end
     return out
 end
@@ -222,10 +336,13 @@ function L.build(data, themes)
         end)
         local k = #th.words > 0 and math.max(1, math.floor(#th.words / L.COMMON + 0.5)) or 0
         local dest = { id = "theme." .. th.id, name = th.name, words = th.words }
+        local parts = {}
+        for j = 1, k do parts[j] = slice(th.words, math.floor((j - 1) * #th.words / k) + 1, math.floor(j * #th.words / k)) end
+        spread(parts, clash) -- near-synonyms of a theme (outstanding, remarkable...) on different days
         for j = 1, k do
             local topic = { id = th.id, name = k > 1 and (th.name .. " " .. j) or th.name,
                 name_up = k > 1 and (th.name_up .. " " .. j) or th.name_up }
-            local part = slice(th.words, math.floor((j - 1) * #th.words / k) + 1, math.floor(j * #th.words / k))
+            local part = parts[j]
             local b1 = 0
             for _, c in ipairs(part) do if c.lv == "B1" then b1 = b1 + 1 end end
             local h = b1 * 2 >= #part and 1 or 2
@@ -269,7 +386,7 @@ function L.map_progress(st, m)
     return learned, mastered, #m.words
 end
 
--- The chặng's words cut into lessons of about L.LESSON words; words that share a meaning go to different lessons.
+-- The chặng's words cut into lessons of about L.LESSON words; words easy to mix up go to different lessons.
 function L.lessons(m)
     if m.lessons then return m.lessons end
     local n = #m.words
@@ -280,33 +397,7 @@ function L.lessons(m)
         for _ = 1, math.floor(n / k) + (j <= n % k and 1 or 0) do ls[#ls + 1] = m.words[i]; i = i + 1 end
         out[j] = ls
     end
-    local function clash(ls, c, but) -- c means or looks like a word of lesson ls (other than `but`)
-        for _, x in ipairs(ls) do
-            if x ~= c and x ~= but and (L.overlap(x.vi, c.vi) or L.lookalike(x.w, c.w)) then return true end
-        end
-        return false
-    end
-    for a, ls in ipairs(out) do
-        for p = 1, #ls do
-            local c = ls[p]
-            if clash(ls, c) then -- swap it with a word of another lesson that fits here, while c fits there
-                local done = false
-                for b = 1, #out do
-                    if b ~= a then
-                        for q, d in ipairs(out[b]) do
-                            if not clash(ls, d, c) and not clash(out[b], c, d) then
-                                ls[p], out[b][q] = d, c
-                                done = true
-                                break
-                            end
-                        end
-                    end
-                    if done then break end
-                end
-            end
-        end
-    end
-    m.lessons = out
+    m.lessons = spread(out, clash)
     return out
 end
 
@@ -329,7 +420,7 @@ local function shuffle(t, rng)
 end
 
 -- Vietnamese meanings of other words (same part of speech first) as wrong options for a meaning question,
--- never one that shares a sense with the right meaning.
+-- never one of a word easy to mix up with it (L.close).
 local function meaning_options(card, dest, all, rng)
     local opts, seen = { card.vi }, { [card.vi] = true }
     local function take(pool, same_pos)
@@ -339,7 +430,7 @@ local function meaning_options(card, dest, all, rng)
         for _, i in ipairs(idx) do
             local c = pool[i]
             if #opts >= 4 then return end
-            if c.w ~= card.w and not seen[c.vi] and (not same_pos or c.pos == card.pos) and not L.overlap(c.vi, card.vi) then
+            if c.w ~= card.w and not seen[c.vi] and (not same_pos or c.pos == card.pos) and not L.close(c, card) then
                 seen[c.vi] = true
                 table.insert(opts, c.vi)
             end
@@ -359,7 +450,7 @@ local function word_options(card, dest, all, rng)
         for _, i in ipairs(idx) do
             local c = pool[i]
             if #opts >= 4 then return end
-            if not seen[c.w] and (not same_pos or c.pos == card.pos) and not L.overlap(c.vi, card.vi) then
+            if not seen[c.w] and (not same_pos or c.pos == card.pos) and not L.close(c, card) then
                 seen[c.w] = true
                 table.insert(opts, c.w)
             end
@@ -477,7 +568,7 @@ function L.lesson_plan(st, m, k, today, rng)
         if not st.words[c.w] then new[#new + 1] = c end
     end
     local function fits(c)
-        for _, x in ipairs(match) do if L.overlap(x.vi, c.vi) then return false end end
+        for _, x in ipairs(match) do if L.close(x, c) then return false end end
         return true
     end
     for _, c in ipairs(new) do if #match < L.MATCH and fits(c) then match[#match + 1] = c end end
@@ -628,15 +719,24 @@ function L.test_size(m) return math.min(L.TEST_SIZE, math.max(10, math.floor(#m.
 
 -- About 70% words of the chặng (the ones missed most first) and 30% older words the learner is weakest at, so a test
 -- also checks what was learned days ago; fill-the-blank, meaning and English-for-the-meaning in turn.
--- idx: headword -> { card, dest } for the older words.
-function L.test_questions(st, m, all, rng, idx, today)
+-- idx: headword -> { card, dest } for the older words. skip: a test to skip the chặng asks only its words not learned
+-- yet (L.skip_size of them).
+function L.skip_size(st, m)
+    local n = 0
+    for _, c in ipairs(m.words) do if not st.words[c.w] then n = n + 1 end end
+    return math.min(n, L.SKIP_SIZE)
+end
+
+function L.test_questions(st, m, all, rng, idx, today, skip)
     rng = rng or math.random
-    local size = L.test_size(m)
+    local size = skip and L.skip_size(st, m) or L.test_size(m)
     local mine, older = {}, {}
     local here = {}
     for _, c in ipairs(m.words) do
         here[c.w] = true
-        mine[#mine + 1] = { c = c, dest = m.dest, key = ((st.words[c.w] or {}).x or 0) * 1000 + rng(999) }
+        if not (skip and st.words[c.w]) then
+            mine[#mine + 1] = { c = c, dest = m.dest, key = ((st.words[c.w] or {}).x or 0) * 1000 + rng(999) }
+        end
     end
     for w, s in pairs(st.words) do -- the error rate with chance, due words first: not the same few words every test
         local e = idx and idx[w]
@@ -646,7 +746,7 @@ function L.test_questions(st, m, all, rng, idx, today)
     end
     table.sort(mine, function(a, b) return a.key > b.key end)
     table.sort(older, function(a, b) return a.key > b.key end)
-    local n_old = math.min(#older, math.floor(size * 0.3))
+    local n_old = skip and 0 or math.min(#older, math.floor(size * 0.3))
     local pick = {}
     for i = 1, math.min(size - n_old, #mine) do pick[#pick + 1] = mine[i] end
     for i = 1, n_old do pick[#pick + 1] = older[i] end
@@ -658,27 +758,35 @@ function L.test_questions(st, m, all, rng, idx, today)
     return qs
 end
 
--- A test taken to skip a chặng's lessons: at L.SKIP_PASS the chặng is passed; its words asked in the test count as
--- known (box 2, back in 4 days), the ones not asked come back tomorrow (box 1). Returns the stars, or 0.
+-- A test taken to skip a chặng's lessons: at L.SKIP_PASS the chặng is passed. Its words answered right count as known
+-- (box 2, back in 4 days); the ones answered wrong, and any not asked, come back tomorrow (box 1).
+-- asked: { [word] = true (right) | false (wrong) }. Returns the stars, or 0.
 function L.finish_skip(st, m, right, total, today, asked)
-    if right / math.max(1, total) < L.SKIP_PASS then return 0 end
+    if right < L.need(total, L.SKIP_PASS) then return 0 end
+    asked = asked or {}
     for _, c in ipairs(m.words) do
         if not st.words[c.w] then
-            local b = asked and asked[c.w] and 2 or 1
-            st.words[c.w] = { b = b, d = today + L.INTERVALS[b], n = 0, x = 0, t = today }
+            local b = asked[c.w] and 2 or 1
+            st.words[c.w] = { b = b, d = today + L.INTERVALS[b], n = 0, x = asked[c.w] == false and 1 or 0, t = today }
         end
     end
-    return (L.finish_test(st, m, right, total))
+    return (L.finish_test(st, m, right, total, L.SKIP_PASS))
 end
 
-function L.stars(ratio)
-    if ratio >= 0.95 then return 3 elseif ratio >= 0.88 then return 2 elseif ratio >= L.TEST_PASS then return 1 end
-    return 0
+-- Right answers needed to pass: the share `pass` of `total`, rounded to the nearest (80% of 9 questions is 7, not 8).
+function L.need(total, pass) return math.max(1, math.floor((pass or L.TEST_PASS) * total + 0.5)) end
+
+-- Stars by the number of mistakes: none = 3, one (or up to 10%) = 2, the pass mark = 1.
+function L.stars(right, total, pass)
+    local miss = total - right
+    if right < L.need(total, pass) then return 0 end
+    if miss <= 0 then return 3 end
+    return miss <= math.max(1, math.floor(total * 0.1)) and 2 or 1
 end
 
 -- Store a finished test. Returns the stars and whether this run passed the chặng for the first time.
-function L.finish_test(st, m, right, total)
-    local stars = L.stars(right / math.max(1, total))
+function L.finish_test(st, m, right, total, pass)
+    local stars = L.stars(right, math.max(1, total), pass)
     local prev = st.passed[m.id] or 0
     if stars > prev then
         if prev == 0 then st.xp = st.xp + L.XP.test end

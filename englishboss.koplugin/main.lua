@@ -436,7 +436,7 @@ function BattleScreen:onAnswer(choice)
     else
         verdict = string.format("SAI RỒI!  Bạn -%d máu", r.taken)
         self.line = boss.name .. ': "' .. pick(boss.taunts) .. '"'
-        table.insert(self.mistakes, { q = cur.q, right = cur.options[r.right], picked = cur.options[choice], explain = cur.explain })
+        table.insert(self.mistakes, { q = cur.q, right = cur.options[r.right], picked = cur.options[choice], explain = cur.explain, more = cur.more })
     end
     if r.state == "won" then return self:showVictory() end
     if r.state == "lost" then return self:showDefeat(cur, r) end
@@ -469,11 +469,16 @@ function BattleScreen:onAnswer(choice)
 end
 
 -- After a screen change, taps are ignored for a moment (the e-ink screen is slow, a second tap lands on the new screen).
-function BattleScreen:lockTaps()
+function BattleScreen:lockTaps(t)
     self.answer_lock = true
     self.lock_id = (self.lock_id or 0) + 1
     local id = self.lock_id
-    UIManager:scheduleIn(0.6, function() if self.lock_id == id then self.answer_lock = false end end)
+    UIManager:scheduleIn(t or 0.6, function() if self.lock_id == id then self.answer_lock = false end end)
+end
+
+-- A button callback that ignores taps while the screen is locked.
+function BattleScreen:unlocked(f)
+    return function() if not self.answer_lock then f() end end
 end
 
 -- Question recap with the right answer and the Vietnamese explanation (fixed sizes from self.layout).
@@ -520,12 +525,12 @@ function BattleScreen:showVictory()
     local final = i == #Bosses
     local rows = {}
     if not final then
-        table.insert(rows, { text = "MÀN TIẾP THEO  ▶", callback = function() self:startStage(i + 1) end })
+        table.insert(rows, { text = "MÀN TIẾP THEO  ▶", callback = self:unlocked(function() self:startStage(i + 1) end) })
     end
     if #self.mistakes > 0 then
-        table.insert(rows, { text = string.format("XEM LẠI %d CÂU SAI", #self.mistakes), callback = function() self:showMistakes() end })
+        table.insert(rows, { text = string.format("XEM LẠI %d CÂU SAI", #self.mistakes), callback = self:unlocked(function() self:showMistakes() end) })
     end
-    table.insert(rows, { text = "VỀ BẢN ĐỒ", callback = function() self:showMap() end })
+    table.insert(rows, { text = "VỀ BẢN ĐỒ", callback = self:unlocked(function() self:showMap() end) })
     G_reader_settings:flush() -- progress survives a crash or a hard reboot
     for _, art in ipairs({ self.layout.victory }) do -- one fixed size for every victory (the final one has an extra card)
         local cards = {
@@ -539,28 +544,31 @@ function BattleScreen:showVictory()
         if self:render(string.format("Màn %d/%d  ·  Chiến thắng!", i, #Bosses), nil, function() self:showMap() end,
             cards, self:buttons(rows, 1, 70), "flashui") >= 0 then break end
     end
+    self:lockTaps(0.8) -- a double tap on the last answer must not skip the victory
 end
 
 function BattleScreen:showDefeat(cur, r)
     local boss = self.game.boss
     self.line = boss.name .. ': "' .. pick(boss.taunts) .. '"'
     local rows = { { -- one row, so the defeat screen has the same height budget as the answer screen
-        { text = "ĐÁNH LẠI", callback = function() self:startStage(self.stage) end },
-        { text = string.format("CÂU SAI (%d)", #self.mistakes), callback = function() self:showMistakes() end },
-        { text = "BẢN ĐỒ", callback = function() self:showMap() end },
+        { text = "ĐÁNH LẠI", callback = self:unlocked(function() self:startStage(self.stage) end) },
+        { text = string.format("CÂU SAI (%d)", #self.mistakes), callback = self:unlocked(function() self:showMistakes() end) },
+        { text = "BẢN ĐỒ", callback = self:unlocked(function() self:showMap() end) },
     } }
     -- same layout as the answer screen, the boss card carries the verdict
     self:render(string.format("Màn %d/%d  ·  Thất bại", self.stage, #Bosses), nil, function() self:showMap() end, {
         self:bossCard(120, true, "BẠN ĐÃ GỤC...", not self.layout.answer_quip),
         self:answerCard(cur, r.right, nil),
     }, self:buttons(rows, 1, 80), "flashui")
+    self:lockTaps(0.8)
 end
 
 -- Scrollable list of every wrong answer in this fight.
 function BattleScreen:showMistakes()
     local parts = {}
     for n, m in ipairs(self.mistakes) do
-        table.insert(parts, string.format("%d) %s\nBạn chọn: %s\nĐáp án đúng: %s\n%s", n, m.q, m.picked, m.right, m.explain or ""))
+        table.insert(parts, string.format("%d) %s\nBạn chọn: %s\nĐáp án đúng: %s\n%s%s", n, m.q, m.picked, m.right, m.explain or "",
+            (m.more and m.more ~= "") and ("\n" .. m.more) or ""))
     end
     UIManager:show(TextViewer:new{
         title = string.format("Các câu sai  ·  %s", self.game.boss.name),
