@@ -413,7 +413,8 @@ function BattleScreen:showQuestion(refresh)
     local question = self:card({
         self:text(cur.kind or "", 14, { bold = true, align = "left" }), -- already upper case: string.upper breaks Vietnamese
         self:gap(4),
-        self:text(cur.q, size, { align = "left" }),
+        -- TÌM LỖI SAI: the parts to choose from (_marked_ in the data) are bold
+        cur.kind == "TÌM LỖI SAI" and self:rich((cur.q:gsub("_(.-)_", "*%1*")), size) or self:text(cur.q, size, { align = "left" }),
     }, { align = "left", thin = true })
     local flash = self.flash -- the last answer was right: its verdict sits on the boss card instead of its own screen
     self.flash = nil
@@ -488,8 +489,10 @@ function BattleScreen:answerCard(cur, right, picked)
     -- the right answer written into its blank in bold, so the sentence the explanation talks about reads whole
     local cut = self.layout.recap
     local q = (#cur.q > cut and cur.q:sub(1, cut - 10):gsub("[\128-\191]*$", ""):gsub("%s+%S*$", "") .. " …" or cur.q):gsub("%*", "")
-    if cur.kind ~= "TÌM LỖI SAI" then -- there, _underscores_ mark the parts to choose from
+    if cur.kind ~= "TÌM LỖI SAI" then -- there, _underscores_ mark the parts to choose from: bold, like the question
         q = q:gsub("__+", function() return "*" .. cur.options[right]:gsub("%*", "") .. "*" end, 1)
+    else
+        q = q:gsub("_(.-)_", "*%1*")
     end
     local lines = {}
     if cut > 0 then
