@@ -43,8 +43,12 @@ function Journey:init()
         local ok_cloze, Cloze = pcall(require, "vq_cloze") -- better wrong options for fill-the-blank (optional)
         built = { L.build(Data, ok_themes and Themes or nil) }
         if ok_cloze then L.use_cloze(built[3], Cloze) end
+        local ok_g, G = pcall(require, "vq_grammar") -- Mẫu câu (optional)
+        built.G = ok_g and G or {}
+        local ok_c, CH = pcall(require, "vq_challenge") -- the Thử thách ngày pool (optional)
+        built.CH = ok_c and CH or {}
     end
-    self.maps, self.idx, self.all = built[1], built[2], built[3]
+    self.maps, self.idx, self.all, self.G, self.CH = built[1], built[2], built[3], built.G, built.CH
     L.migrate(self.st, self.maps, self:today())
     self.ach_list = L.achievements(Data, self.maps)
     -- a word missing from the data (renamed or dropped by an update) is put aside, not deleted: it would stay due
@@ -68,15 +72,26 @@ end
 -- version, what changed and that nothing learned was lost.
 function Journey:welcome()
     if not self.st.v2 then
-        self.st.v2 = true
+        self.st.v2, self.st.v3 = true, true
         self:save()
         local old = next(self.st.words) ~= nil or self.st.xp > 0
-        UIManager:show(InfoMessage:new{ text = (old and "Hành Trình Từ Vựng có cách học mới:\n" or "Chào mừng bạn đến với Hành Trình Từ Vựng!\n")
+        UIManager:show(InfoMessage:new{ text = (old and "Hành Trình Tiếng Anh có cách học mới:\n" or "Chào mừng bạn đến với Hành Trình Tiếng Anh!\n")
             .. "• Gặp từ mới thì đoán nghĩa trước, rồi xem thẻ từ.\n"
-            .. "• Mỗi ngày 20 từ mới (ít hơn khi có nhiều từ cần ôn), muốn học thêm bao nhiêu cũng được.\n• Học khoảng 20 từ là có một bài kiểm tra.\n"
-            .. string.format("• %d chặng theo chủ đề, mỗi chặng có một bức tranh riêng. Thấy dễ thì chạm ô KIỂM TRA để vượt chặng.", #self.maps)
+            .. "• Mỗi ngày 20 từ mới (ít hơn khi có nhiều từ cần ôn), muốn học thêm bao nhiêu cũng được.\n• Học khoảng 20 từ là đánh một boss.\n"
+            .. string.format("• %d chặng theo chủ đề, mỗi chặng có một bức tranh riêng. Thấy dễ thì chạm ô BOSS để vượt chặng.", #self.maps)
             .. (old and "\n\nTừ đã học, điểm và chuỗi ngày của bạn vẫn giữ nguyên." or ""),
             dismiss_callback = function() self:askGoal() end }) -- a heavy day's question comes after the note
+        return true
+    end
+    if not self.st.v3 then -- the two games became one (28/11/2026): what changed, once
+        self.st.v3 = true
+        self:save()
+        UIManager:show(InfoMessage:new{ text = "Hai game tiếng Anh nay là một:\n"
+            .. "1. Học từ như cũ; cuối chặng là đánh boss, mỗi 10 chặng có Boss lớn ôn lại từ cũ.\n"
+            .. "2. MẪU CÂU (mới): học ngữ pháp rồi đánh boss, không chặn đường học từ.\n"
+            .. "3. NHIỆM VỤ HÔM NAY: ôn từ, học từ mới, một trận Mẫu câu, Thử thách ngày 5 câu.\n"
+            .. "Game boss cũ đã gộp vào đây. Sổ tay có lọc chủ đề và tìm từ.\n\nTiến độ của bạn vẫn giữ nguyên.",
+            dismiss_callback = function() self:askGoal() end })
         return true
     end
 end
@@ -128,6 +143,7 @@ require("vq_ui")
 require("vq_home")
 require("vq_run")
 require("vq_pages")
+require("vq_patterns")
 
 ---- plugin -------------------------------------------------------------------------------------------------------
 
@@ -136,16 +152,35 @@ local VocabQuest = WidgetContainer:extend{
     is_doc_only = false,
 }
 
+-- The old boss game was merged into this one (28/11/2026): its plugin folder next to this one goes, once. Updaters
+-- before that date can't remove a plugin, so the game does it itself; only that one folder, nothing else.
+local function remove_old_boss_game(path)
+    local lfs = require("libs/libkoreader-lfs")
+    if type(path) ~= "string" or not path:match("/vocabquest%.koplugin$") then return end
+    local old = path:gsub("vocabquest%.koplugin$", "englishboss.koplugin")
+    if lfs.attributes(old, "mode") ~= "directory" then return end
+    local function rm(p)
+        if lfs.attributes(p, "mode") == "directory" then
+            for f in lfs.dir(p) do if f ~= "." and f ~= ".." then rm(p .. "/" .. f) end end
+            lfs.rmdir(p)
+        else
+            os.remove(p)
+        end
+    end
+    rm(old)
+end
+
 function VocabQuest:init()
+    pcall(remove_old_boss_game, self.path)
     Dispatcher:registerAction("vocabquest_open", {
-        category = "none", event = "VocabQuestOpen", title = "Hành Trình Từ Vựng", general = true,
+        category = "none", event = "VocabQuestOpen", title = "Hành Trình Tiếng Anh", general = true,
     })
     self.ui.menu:registerToMainMenu(self)
 end
 
 function VocabQuest:addToMainMenu(menu_items)
     menu_items.vocabquest = {
-        text = "Hành Trình Từ Vựng",
+        text = "Hành Trình Tiếng Anh",
         sorting_hint = "tools",
         callback = function() self:onVocabQuestOpen() end,
     }

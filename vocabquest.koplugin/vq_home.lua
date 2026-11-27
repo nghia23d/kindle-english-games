@@ -1,6 +1,8 @@
 -- Hành Trình Từ Vựng: the home screen and what its big button does next.
 local C = require("vq_ui_common")
 local Blitbuffer = C.Blitbuffer
+local InfoMessage = C.InfoMessage
+local UIManager = C.UIManager
 local FrameContainer = C.FrameContainer
 local Size = C.Size
 local L = C.L
@@ -33,7 +35,7 @@ function Journey:nextAction()
         if st.retry and st.retry.map == m.id and #st.retry.missed > 0 then
             return { label = string.format("ÔN LẠI %d TỪ SAI  ▶", #st.retry.missed), action = function() self:startRetry() end, retry = true }
         end
-        return { label = "LÀM BÀI KIỂM TRA CHẶNG  ▶", action = function() self:startTest(ci) end, test = true }
+        return { label = L.is_big(ci) and "ĐÁNH BOSS LỚN  ▶" or "ĐÁNH BOSS CHẶNG  ▶", action = function() self:startTest(ci) end, test = true }
     end
     if k and t.learned < L.goal(st, today) then -- lessons and review blocks take turns: no day opens with a wall of reviews
         if t.last == "lesson" and left >= 2 * L.REVIEW_MIN then return review end
@@ -54,6 +56,13 @@ function Journey:showHome()
     local st, today = self.st, self:today()
     -- the day's goal can be met outside a lesson (a test's older words, the last reviews): close it here too
     if L.finish_day(st, today, L.totals(st) >= #self.all, #L.due(st, today)) then self:save() end
+    local open = false -- all of today's missions done: their bonus, once
+    for _, p in ipairs(self.G or {}) do if L.pattern_open(st, self.maps, p) then open = true; break end end
+    local due_now = #L.due(st, today)
+    if L.missions_bonus(st, today, L.missions(st, today, L.reviews_left(st, today, due_now), L.goal(st, today), open)) then
+        self:save()
+        UIManager:show(InfoMessage:new{ text = string.format("Xong cả nhiệm vụ hôm nay!  +%d điểm thưởng", L.XP.missions), timeout = 3 })
+    end
     local ci = L.current(st, self.maps)
     local m = self.maps[ci]
     local learned, _, total = L.map_progress(st, m)
@@ -69,11 +78,12 @@ function Journey:showHome()
     elseif nxt.review then
         sub = string.format("Có %d từ đến hạn ôn hôm nay. Ôn xen giữa các bài để nhớ lâu.", L.reviews_left(st, today, due))
     elseif nxt.retry then
-        sub = "Ôn lại các từ làm sai, rồi làm lại bài kiểm tra."
+        sub = "Ôn lại các từ làm sai, rồi đánh lại boss."
     elseif nxt.test then
-        local own, old = L.test_counts(st, m, self.idx, today)
-        sub = old > 0 and string.format("Bài kiểm tra %d câu: đúng %d/%d câu về từ của chặng là qua.", own + old, L.need(own), own)
-            or string.format("Bài kiểm tra %d câu: đúng %d câu là qua chặng.", own, L.need(own))
+        local own, old = L.test_counts(st, m, self.idx, today, ci)
+        sub = L.is_big(ci) and string.format("BOSS LỚN: %d câu, hỏi lại cả từ cũ; đúng %d câu là thắng.", own + old, L.need(own + old))
+            or old > 0 and string.format("Trận boss: %d từ của chặng + %d từ cũ; đúng %d/%d từ của chặng là thắng.", own, old, L.need(own), own)
+            or string.format("Trận boss %d câu: đúng %d câu là thắng.", own, L.need(own))
     else
         local new = 0
         for _, c in ipairs(L.lessons(m)[nxt.k]) do if not st.words[c.w] then new = new + 1 end end
@@ -84,6 +94,8 @@ function Journey:showHome()
             sub = string.format("Nhiều từ quá hạn: đề xuất %d từ mới hôm nay. Bài %d: %d từ mới.", goal, nxt.k, new)
         end
     end
+    -- MẪU CÂU: "●" when one waits (a due refight first, else the next open one): the button opens it, else the list
+    local gp, gre = L.grammar_next(st, self.maps, self.G or {}, today)
     local hero = self:card({
         self:picture(m, math.floor((self.card_w - 2 * Size.border.thick) * self.layout.pic), string.format("CHẶNG %d/%d", ci, #self.maps),
             nil, m.topic.name),
@@ -105,20 +117,16 @@ function Journey:showHome()
             callback = nxt and nxt.action or function() self:showMap() end } }, 1, 66, { invert = true }),
         self:gap(6),
         self:buttons({
-            { text = "BẢN ĐỒ", callback = function() self:showMap() end },
-            { text = "SỔ TAY", callback = function() self:showNotebook(1) end },
-            { text = "THÀNH TÍCH", callback = function() self:showAchievements(1) end },
-        }, 3, 56),
-        self:gap(6),
-        FrameContainer:new{ bordersize = 0, padding = px(4), padding_left = 0, padding_right = 0, radius = Size.radius.window,
-            background = Blitbuffer.COLOR_WHITE, vgroup({
-                self:text(string.format("%s  ·  %s điểm%s", rank, thousands(st.xp),
-                    hi and string.format("  ·  còn %s điểm lên %s", thousands(hi - st.xp), next_rank) or ""), 15, { color = GRAY, width = self.card_w }),
-                self:gap(4),
-                self:bar(hi and (st.xp - lo) / (hi - lo) or 1, self.card_w, px(10)),
-            }) },
+            { text = "BẢN ĐỒ", font_size = 15, callback = function() self:showMap() end },
+            { text = "SỔ TAY", font_size = 15, callback = function() self:showNotebook(1) end },
+            { text = gp and (gre and "ÔN MẪU CÂU" or "MẪU CÂU MỚI") or "MẪU CÂU", font_size = 15,
+                callback = function() if gp then self:showLesson(gp, gre) else self:showPatterns() end end },
+            { text = "THÀNH TÍCH", font_size = 15, callback = function() self:showAchievements(1) end },
+        }, 4, 56),
     }, "center")
-    self:render("Hành Trình Từ Vựng", nil, function() self:onClose() end, { hero }, bottom, "flashui")
+    -- the rank and points under the title: the screen's room goes to the picture and today's missions
+    self:render("Hành Trình Tiếng Anh", string.format("%s  ·  %s điểm%s", rank, thousands(st.xp),
+            hi and string.format("  ·  còn %s điểm lên %s", thousands(hi - st.xp), next_rank) or ""),
+        function() self:onClose() end, { hero }, bottom, "flashui")
     if self.ready then self:askGoal() end -- a new day began while the game was open
 end
-

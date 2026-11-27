@@ -16,6 +16,7 @@ local HorizontalSpan = require("ui/widget/horizontalspan")
 local ImageWidget = require("ui/widget/imagewidget")
 local InfoMessage = require("ui/widget/infomessage")
 local InputContainer = require("ui/widget/container/inputcontainer")
+local InputDialog = require("ui/widget/inputdialog")
 local LuaSettings = require("luasettings")
 local OverlapGroup = require("ui/widget/overlapgroup")
 local ProgressWidget = require("ui/widget/progresswidget")
@@ -36,7 +37,7 @@ local POS_VI = { noun = "danh từ", verb = "động từ", adjective = "tính t
 -- upper-case labels are written out: string.upper breaks Vietnamese letters
 local POS_UP = { noun = "DANH TỪ", verb = "ĐỘNG TỪ", adjective = "TÍNH TỪ", adverb = "TRẠNG TỪ",
     ["phrasal verb"] = "CỤM ĐỘNG TỪ", idiom = "THÀNH NGỮ", collocation = "CỤM TỪ" }
-local KIND = { new = "TỪ MỚI  ·  ĐOÁN NGHĨA TỪ IN ĐẬM", meaning = "TỪ IN ĐẬM NGHĨA LÀ GÌ?", meaning1 = "TỪ IN ĐẬM NGHĨA LÀ GÌ?",
+local KIND = { new = "TỪ MỚI  ·  ĐOÁN THỬ, SAI KHÔNG SAO", meaning = "TỪ IN ĐẬM NGHĨA LÀ GÌ?", meaning1 = "TỪ IN ĐẬM NGHĨA LÀ GÌ?",
     vi2en = "CHỌN TỪ TIẾNG ANH CÓ NGHĨA NÀY",
     cloze_vi = "ĐIỀN TỪ VÀO CHỖ TRỐNG", cloze = "ĐIỀN TỪ VÀO CHỖ TRỐNG", cloze2 = "ĐIỀN TỪ VÀO CHỖ TRỐNG" }
 local HALF = { "Cơ bản", "Nâng cao" }
@@ -118,6 +119,7 @@ return {
     ImageWidget = ImageWidget,
     InfoMessage = InfoMessage,
     InputContainer = InputContainer,
+    InputDialog = InputDialog,
     LuaSettings = LuaSettings,
     OverlapGroup = OverlapGroup,
     ProgressWidget = ProgressWidget,

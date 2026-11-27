@@ -35,13 +35,14 @@ local hgroup = C.hgroup
 
 -- run = { kind = "lesson" | "review" | "retry" | "test", map, lesson, steps, i, right, total, combo, learned,
 --   guesses, guessed (new words guessed right), missed (test), xp0, requeued, flash, match }
-function Journey:begin(kind, i, steps, lesson, skip)
+function Journey:begin(kind, i, steps, lesson, skip, extra)
     self.gap_days = L.touch(self.st, self:today())
     Streak.touch()
     L.today_rec(self.st, self:today()).last = kind
     self.run = { today = self:today(), kind = kind, map = i, lesson = lesson, steps = steps, i = 0, right = 0, total = 0, combo = 0, learned = 0,
         guesses = 0, guessed = 0, missed = {}, xp0 = self.st.xp, requeued = {}, skip = skip, asked = {}, here = 0, here_right = 0,
         confirmed = {}, unconfirmed = {} }
+    for k, v in pairs(extra or {}) do self.run[k] = v end
     self:nextStep()
 end
 
@@ -61,17 +62,42 @@ function Journey:startRetry()
     self:begin("retry", L.current(self.st, self.maps), L.retry_plan(self.st))
 end
 
+-- The chặng test is a boss fight: every right answer on a word of the chặng hits the boss; a wrong one costs a heart
+-- (older words never do). Hearts are the mistakes the pass mark allows, plus one: the last one lost, the fight is lost.
 function Journey:startTest(i, skip)
-    local steps = {}
-    for j, q in ipairs(L.test_questions(self.st, self.maps[i], self.all, nil, self.idx, self:today(), skip)) do
+    local steps, own = {}, 0
+    local big = not skip and L.is_big(i) -- a Boss lớn: the older words count too
+    for j, q in ipairs(L.test_questions(self.st, self.maps[i], self.all, nil, self.idx, self:today(), skip, i)) do
         steps[j] = { type = "q", q = q, w = q.card.w, think = q.think }
+        if big or self.idx[q.card.w].map == i then own = own + 1 end
     end
-    self:begin("test", i, steps, nil, skip)
+    local hearts = own - L.need(own, skip and L.SKIP_PASS or nil) + 1
+    self:begin("test", i, steps, nil, skip, { own = own, hearts_max = hearts, big = big })
+    if big and not self.st.tip_big then -- said once
+        self.st.tip_big = true
+        UIManager:show(InfoMessage:new{ text = string.format("BOSS LỚN (mỗi %d chặng): hỏi lại cả từ cũ của các chặng trước. "
+            .. "Câu nào sai cũng mất tim. Bạn có %d tim.", L.BIG_EVERY, hearts) })
+    end
+    if not self.st.tip_boss then -- said once
+        self.st.tip_boss = true
+        UIManager:show(InfoMessage:new{ text = string.format("Đánh boss chặng: mỗi câu đúng về từ của chặng là một đòn vào boss. "
+            .. "Bạn có %d tim: mỗi câu sai về từ của chặng mất 1 tim, hết tim là thua. Từ đã học trước không mất tim.", hearts) })
+    end
 end
+
+-- The words missed in a fight, for its result: the first five, then "…".
+local function missed_words(r)
+    local t = {}
+    for i, m in ipairs(r.missed) do if i <= 5 then t[i] = m.w end end
+    return table.concat(t, ", ") .. (#r.missed > 5 and ", …" or "")
+end
+
+-- Hearts left in a boss fight (the chặng's own words answered wrong cost one each).
+local function hearts(r) return r.hearts_max - (r.here - r.here_right) end
 
 function Journey:runTitle()
     local r = self.run
-    if r.kind == "test" then return string.format("%s chặng %d  ·  Câu %d/%d", r.skip and "Vượt" or "Kiểm tra", r.map, r.i, #r.steps) end
+    if r.kind == "test" then return string.format("%s chặng %d  ·  Câu %d/%d", r.skip and "Vượt" or (r.big and "Boss lớn" or "Boss"), r.map, r.i, #r.steps) end
     if r.kind == "review" then return string.format("Ôn tập  ·  Câu %d/%d", r.i, #r.steps) end
     if r.kind == "retry" then return string.format("Ôn lại từ sai  ·  %d/%d", r.i, #r.steps) end
     return string.format("Bài %d/%d  ·  Câu %d/%d", r.lesson, #L.lessons(self.maps[r.map]), r.i, #r.steps)
@@ -97,7 +123,7 @@ end
 
 function Journey:quitRun()
     UIManager:show(ConfirmBox:new{
-        text = (self.run and self.run.kind == "test") and "Dừng bài kiểm tra?\nLần sau sẽ làm lại từ đầu."
+        text = (self.run and self.run.kind == "test") and "Dừng trận đấu?\nLần sau sẽ đánh lại từ đầu."
             or "Dừng bài học?\nTừ đã học và điểm vẫn được giữ.",
         ok_text = "Dừng", cancel_text = "Tiếp tục",
         ok_callback = function() self:save(); self:showHome() end,
@@ -112,6 +138,7 @@ function Journey:nextStep()
         L.touch(self.st, real)
         Streak.touch()
     end
+    if r.kind == "test" and r.hearts_max and hearts(r) <= 0 then return self:finishTest() end -- out of hearts: lost
     r.i = r.i + 1
     local step = r.steps[r.i]
     if not step then
@@ -121,7 +148,7 @@ function Journey:nextStep()
     if step.type == "match" then return self:showMatch(step) end
     local e = step.q and { card = step.q.card, dest = self.idx[step.q.card.w].dest } or self.idx[step.w]
     if not e then return self:nextStep() end -- word removed by an update
-    if step.type == "card" then return self:showCard(e.card, { verdict = "TỪ SAI TRONG BÀI KIỂM TRA", ex_label = "VÍ DỤ" }) end
+    if step.type == "card" then return self:showCard(e.card, { verdict = "TỪ SAI KHI ĐÁNH BOSS", ex_label = "VÍ DỤ" }) end
     local q = step.q or L.question(e.card, step.type == "new" and "new" or step.kind, e.dest, self.all)
     q.think = step.think
     if step.confirm then q.label = "XÁC NHẬN TỪ ĐÃ BIẾT  ·  " .. KIND[q.kind] end
@@ -142,8 +169,9 @@ function Journey:graded(right, c)
     r.right, r.combo = r.right + 1, r.combo + 1
     local bonus = r.combo % L.COMBO == 0
     if bonus then self.st.xp = self.st.xp + L.XP.combo end
-    local head = r.combo >= 3 and string.format("✓ %d CÂU ĐÚNG LIỀN", r.combo) or "✓ ĐÚNG"
-    head = head .. string.format("  +%d", L.XP.right + (bonus and L.XP.combo or 0))
+    local hit = r.kind == "test" and c and self.idx[c.w] and (r.big or self.idx[c.w].map == r.map) -- a blow to the boss
+    local head = hit and "✓ BOSS −1" or (r.combo >= 3 and string.format("✓ %d CÂU ĐÚNG LIỀN", r.combo) or "✓ ĐÚNG")
+    if not hit then head = head .. string.format("  +%d", L.XP.right + (bonus and L.XP.combo or 0)) end -- a hit: room for the meaning
     r.flash = { c and string.format("%s  ·  %s = %s", head, c.w, c.vi) or head,
         c and string.format("%s  ·  %s = %s", head, c.w, (c.vi:match("^[^;,]+") or c.vi):gsub("%s+$", "")) or head, head }
 end
@@ -175,7 +203,8 @@ function Journey:questionScreen(q, body, bottom)
     end
     self:render(self:runTitle(), nil, function() self:quitRun() end, {
         self:progress(),
-        self:card({ self:picture(m, h, m.topic.name_up, nil, nil, flash, tap) }, { pad = 0 }),
+        self:card({ self:picture(m, h, r.kind ~= "test" and m.topic.name_up or nil, nil, nil, flash, tap,
+            r.kind == "test" and r.hearts_max and self:bossHud(r.own - r.here_right, r.own, hearts(r), r.hearts_max)) }, { pad = 0 }),
         self:card(body),
     }, bottom, self:maybeFlash())
     self:lockTaps()
@@ -198,7 +227,7 @@ function Journey:showQuestion(q)
     end
     local hidden = q.think and not q.revealed and THINK[q.kind]
     local body = {
-        self:text((self.run and self.run.kind == "test" and self.idx[q.card.w].map ~= self.run.map and "TỪ ĐÃ HỌC TRƯỚC  ·  " or "")
+        self:text((self.run and self.run.kind == "test" and not self.run.big and self.idx[q.card.w].map ~= self.run.map and "ÔN TỪ CŨ · KHÔNG MẤT TIM  ·  " or "")
             .. (hidden and (q.label and ("XÁC NHẬN TỪ ĐÃ BIẾT  ·  " .. hidden) or hidden) or q.label or KIND[q.kind]), 15,
             { bold = true, color = GRAY }),
         self:gap(6),
@@ -269,7 +298,7 @@ function Journey:onAnswer(q, choice)
     end
     L.answer(st, q.card.w, right, today, q.kind, q.think)
     r.last_q = right and q or nil
-    if r.kind == "test" and self.idx[q.card.w].map == r.map then -- the pass mark counts the chặng's own words
+    if r.kind == "test" and (r.big or self.idx[q.card.w].map == r.map) then -- the pass mark: the chặng's words (all, Boss lớn)
         r.here, r.here_right = r.here + 1, r.here_right + (right and 1 or 0)
         r.asked[q.card.w] = right
     end
@@ -506,8 +535,8 @@ function Journey:onTile(side, i)
     self:showMatch(mt.step)
 end
 
-function Journey:achievementsNow()
-    local r = self.run
+function Journey:achievementsNow(r) -- r: the run (or a grammar fight) just finished
+    r = r or self.run
     return L.check_achievements(self.st, self.ach_list, {
         hour = tonumber(os.date("%H")), gap = self.gap_days, session_right = r.right, session_total = r.total,
         nwords = #self.all, nmaps = #self.maps, best = Streak.get().best }, self:today())
@@ -524,13 +553,13 @@ function Journey:finishLesson()
     local new_ach = self:achievementsNow()
     self:save()
     local titles = { review = "Ôn tập xong!", retry = "Ôn xong từ sai!" }
-    local labels = { review = "ÔN TẬP XONG", retry = "ÔN XONG, LÀM LẠI BÀI KIỂM TRA NHÉ" }
+    local labels = { review = "ÔN TẬP XONG", retry = "ÔN XONG, ĐÁNH LẠI BOSS NHÉ" }
     local third = r.kind == "lesson" and { tostring(r.learned), "từ mới" } or { tostring(r.total), "câu đã ôn" }
     local buttons = {}
     local k = L.next_lesson(st, m)
     if r.kind == "lesson" and k and r.guesses >= 4 and r.guessed >= r.guesses - 1 and r.right >= 0.9 * r.total
         and not st.passed[m.id] and L.can_skip(st, m) then -- most new words guessed, nearly all the rest right
-        table.insert(buttons, { text = "THẤY DỄ? KIỂM TRA VƯỢT CHẶNG", font_size = 21, callback = function() self:testNode(r.map, k) end })
+        table.insert(buttons, { text = "THẤY DỄ? ĐÁNH BOSS VƯỢT CHẶNG", font_size = 21, callback = function() self:testNode(r.map, k) end })
     end
     self:showResult({
         title = titles[r.kind] or string.format("Xong bài %d!", r.lesson),
@@ -553,10 +582,10 @@ function Journey:finishTest()
     local before = st.passed[m.id] or 0
     local got, first
     if r.skip then -- a test to skip the chặng: no retry lesson if it fails, the lessons are still there
-        got = L.finish_skip(st, m, r.here_right, r.here, self:today(), r.asked)
+        got = L.finish_skip(st, m, r.here_right, r.own or r.here, self:today(), r.asked)
         first = got > 0
     else
-        got, first = L.finish_test(st, m, r.here_right, r.here)
+        got, first = L.finish_test(st, m, r.here_right, r.own or r.here) -- a fight lost early: the unasked count as missed
         if got > 0 then
             if st.retry and st.retry.map == m.id then st.retry = nil end
         elseif before == 0 then -- the missed words come back as cards and questions before the next try
@@ -572,26 +601,26 @@ function Journey:finishTest()
     if r.skip then
         note = got > 0 and ("Vượt chặng! Từ bạn trả lời đúng sẽ ôn lại sau 4 ngày, từ trả lời sai thì ôn ngày mai."
                 .. (nxt and string.format(" Mở chặng %d: %s.", r.map + 1, nxt.topic.name) or ""))
-            or string.format("Chưa vượt được (cần đúng %d/%d câu). Cứ học từng bài nhé!",
-                L.need(r.here, L.SKIP_PASS), r.here)
+            or string.format("%sChưa vượt được (cần đúng %d/%d câu). Cứ học từng bài nhé!", hearts(r) <= 0 and "Hết tim! " or "",
+                L.need(r.own, L.SKIP_PASS), r.own)
     elseif got == 0 then
         note = before > 0 and ("Chặng này vẫn giữ kỷ lục " .. stars(before) .. ".")
-            or string.format("Cần đúng %d/%d câu về từ của chặng. Ôn lại %d từ sai rồi làm lại nhé.",
-                L.need(r.here), r.here, #r.missed)
+            or string.format("%sCần đúng %d/%d câu về từ của chặng. Từ sai: %s. Ôn lại rồi đánh lại nhé.",
+                hearts(r) <= 0 and "Hết tim! " or "", L.need(r.own), r.own, missed_words(r))
     elseif first then
         note = nxt and string.format("Mở chặng %d: %s (%s)", r.map + 1, nxt.topic.name, HALF[nxt.half]) or "Bạn đã đi hết hành trình!"
     else
         note = got > before and "Kỷ lục mới của chặng đã được lưu." or ("Kỷ lục của chặng vẫn là " .. stars(before) .. ".")
     end
     self:showResult({
-        title = "Kết quả kiểm tra",
-        map = m, label = got > 0 and string.format("%s CHẶNG %d!  %s", r.skip and "VƯỢT" or "QUA", r.map, stars(got))
-            or (r.skip and "CHƯA VƯỢT ĐƯỢC" or "CHƯA QUA"),
+        title = "Kết quả trận boss",
+        map = m, label = got > 0 and string.format("%s CHẶNG %d!  %s", r.skip and "VƯỢT" or (r.big and "THẮNG BOSS LỚN" or "THẮNG BOSS"), r.map, stars(got))
+            or (r.skip and "CHƯA VƯỢT ĐƯỢC" or "CHƯA THẮNG BOSS"),
         stats = r.total > r.here and { -- the pass mark counts the chặng's words; older words are shown apart
-                { string.format("%d/%d", r.here_right, r.here), "từ của chặng" },
+                { string.format("%d/%d", r.here_right, r.own), "từ của chặng" },
                 { string.format("%d/%d", r.right - r.here_right, r.total - r.here), "từ đã học trước" },
                 { "+" .. thousands(st.xp - r.xp0), "điểm" } }
-            or { { string.format("%d/%d", r.here_right, r.here), "câu đúng" }, { "+" .. thousands(st.xp - r.xp0), "điểm" },
+            or { { string.format("%d/%d", r.here_right, r.own), "câu đúng" }, { "+" .. thousands(st.xp - r.xp0), "điểm" },
                 { tostring((Streak.current())), "ngày liên tiếp" } },
         note = note, achievements = new_ach,
         goal = goal and { text = string.format("✓ Xong mục tiêu hôm nay!  +%d điểm thưởng", L.XP.goal), ratio = 1 } or nil,
@@ -623,7 +652,9 @@ function Journey:showResult(o)
     for _, b in ipairs(o.buttons or {}) do table.insert(rows, b) end
     local nxt = o.go_on ~= false and self:nextAction()
     if nxt then
-        table.insert(rows, { text = (nxt.k and not nxt.review) and string.format("HỌC TIẾP  ·  BÀI %d  ▶", nxt.k) or nxt.label,
+        local moved = nxt.k and not nxt.review and o.map and self.maps[L.current(self.st, self.maps)] ~= o.map -- a new chặng opened
+        table.insert(rows, { text = (nxt.k and not nxt.review) and (moved and string.format("SANG CHẶNG %d  ·  BÀI %d  ▶",
+                L.current(self.st, self.maps), nxt.k) or string.format("HỌC TIẾP  ·  BÀI %d  ▶", nxt.k)) or nxt.label,
             font_size = 22, callback = nxt.action })
     end
     table.insert(rows, { text = "VỀ TRANG CHÍNH", callback = function() self:showHome() end })

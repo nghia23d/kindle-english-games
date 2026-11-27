@@ -5,6 +5,7 @@ local Font = C.Font
 local HorizontalGroup = C.HorizontalGroup
 local HorizontalSpan = C.HorizontalSpan
 local InfoMessage = C.InfoMessage
+local InputDialog = C.InputDialog
 local Size = C.Size
 local TextWidget = C.TextWidget
 local UIManager = C.UIManager
@@ -42,12 +43,12 @@ function Journey:showMap(page)
         local row = Tap:new{
             callback = function()
                 if not open then
-                    UIManager:show(InfoMessage:new{ text = "Qua bài kiểm tra của chặng trước để mở chặng này nhé!", timeout = 3 })
+                    UIManager:show(InfoMessage:new{ text = "Thắng boss của chặng trước để mở chặng này nhé!", timeout = 3 })
                 elseif not passed then
                     self:showHome()
                 else
-                    UIManager:show(ConfirmBox:new{ text = string.format(passed >= 3 and "Làm lại bài kiểm tra chặng %d?"
-                        or "Làm lại bài kiểm tra chặng %d để lấy thêm sao?", i),
+                    UIManager:show(ConfirmBox:new{ text = string.format(passed >= 3 and "Đánh lại boss chặng %d?"
+                        or "Đánh lại boss chặng %d để lấy thêm sao?", i),
                         ok_text = "Làm bài", cancel_text = "Để sau", ok_callback = function() self:startTest(i) end })
                 end
             end,
@@ -113,26 +114,37 @@ function Journey:showAchievements(page)
         self:buttons(nav, #nav, 56))
 end
 
--- Learned words; tap one to see its card. tab "all": in journey order; "weak": the ones missed most, to look at again.
+-- A chặng's topic for the notebook's filter: a theme's parts ("Thân thể & thể chất 1", "… 2") are one topic.
+local function topic(m) return (m.topic.name:gsub("%s+%d+$", "")) end
+
+-- Sổ tay, section TỪ VỰNG: learned words, tap one to see its card. tab "all": in journey order; "new": the latest
+-- learned first; "weak": the ones missed most. self.nb keeps a topic and a search (while KOReader runs) across pages.
 function Journey:showNotebook(page, tab)
-    tab = tab or "all"
-    local list = {}
+    local f = self.nb or {}
+    self.nb, f.tab = f, tab or f.tab or "all"
+    tab = f.tab
+    local q = f.q and L.fold(f.q)
+    local list, any = {}, false
     for _, m in ipairs(self.maps) do
         for _, c in ipairs(m.words) do
             local s = self.st.words[c.w]
-            if s and (tab ~= "weak" or (s.x > 0 and s.b < L.MASTERED)) then table.insert(list, { c = c, s = s, n = #list }) end
+            any = any or s ~= nil
+            if s and (not f.topic or topic(m) == f.topic) and (tab ~= "weak" or (s.x > 0 and s.b < L.MASTERED))
+                and (not q or L.fold(c.w):find(q, 1, true) or L.fold(c.vi):find(q, 1, true)) then
+                table.insert(list, { c = c, s = s, n = #list })
+            end
         end
+    end
+    if not any then
+        UIManager:show(InfoMessage:new{ text = "Sổ tay còn trống. Học bài đầu tiên nào!", timeout = 3 })
+        return
     end
     if tab == "new" then -- the latest learned first
         table.sort(list, function(a, b) if (a.s.t or 0) ~= (b.s.t or 0) then return (a.s.t or 0) > (b.s.t or 0) end return a.n > b.n end)
     elseif tab == "weak" then
         table.sort(list, function(a, b) if a.s.x ~= b.s.x then return a.s.x > b.s.x end return a.s.b < b.s.b end)
     end
-    if #list == 0 and tab == "all" then
-        UIManager:show(InfoMessage:new{ text = "Sổ tay còn trống. Học bài đầu tiên nào!", timeout = 3 })
-        return
-    end
-    local per = 7 -- with two rows of page buttons (« 10 jumps 10 pages)
+    local per = 6 -- with two rows of tabs and two of page buttons (« 10 jumps 10 pages)
     local pages = math.max(1, math.ceil(#list / per))
     local face, max_w = Font:getFace("cfont", 19), self.card_w - 2 * Size.border.thick - 2 * Size.padding.large - px(16)
     page = math.max(1, math.min(page or 1, pages))
@@ -155,21 +167,93 @@ function Journey:showNotebook(page, tab)
             callback = function() self:showCard(e.c, { notebook = { page = page, tab = tab } }) end })
     end
     if #rows == 0 then
-        table.insert(rows, { text = "Chưa có từ nào bạn hay quên. Giỏi lắm!", font_size = 19, callback = function() end })
+        table.insert(rows, (f.topic or f.q) and { text = "Không có từ nào khớp. Chạm để bỏ lọc.", font_size = 19,
+                callback = function() f.topic, f.q = nil, nil; self:showNotebook(1, tab) end }
+            or { text = "Chưa có từ nào bạn hay quên. Giỏi lắm!", font_size = 19, callback = function() end })
     end
+    local function on(label, yes) return yes and ("[ " .. label .. " ]") or label end
+    local top = {
+        { text = on("TỪ VỰNG", true), callback = function() self:showNotebook(1, tab) end },
+        { text = "MẪU CÂU", callback = function() self:showPatterns() end },
+        { text = on("CHỦ ĐỀ", f.topic), callback = function() self:showTopics(1) end },
+        { text = on("TÌM TỪ", f.q), callback = function() self:askSearch() end },
+    }
     local tabs = {
-        { text = tab == "all" and "[ TẤT CẢ ]" or "TẤT CẢ", callback = function() self:showNotebook(1, "all") end },
-        { text = tab == "new" and "[ MỚI HỌC ]" or "MỚI HỌC", callback = function() self:showNotebook(1, "new") end },
-        { text = tab == "weak" and "[ HAY QUÊN ]" or "HAY QUÊN", callback = function() self:showNotebook(1, "weak") end },
+        { text = on("TẤT CẢ", tab == "all"), callback = function() self:showNotebook(1, "all") end },
+        { text = on("MỚI HỌC", tab == "new"), callback = function() self:showNotebook(1, "new") end },
+        { text = on("HAY QUÊN", tab == "weak"), callback = function() self:showNotebook(1, "weak") end },
     }
     local function go(label, p) -- every button keeps its place; one that can't go anywhere does nothing
         return { text = label, font_size = 19, callback = function() if p ~= page then self:showNotebook(p, tab) end end }
     end
     local nav = { go("«  10", math.max(1, page - 10)), go("◀  TRƯỚC", math.max(1, page - 1)), go("SAU  ▶", math.min(pages, page + 1)),
-        go("10  »", math.min(pages, page + 10)), { text = "VỀ TRANG CHÍNH", font_size = 19, callback = function() self:showHome() end } }
+        go("10  »", math.min(pages, page + 10)) }
+    if f.topic or f.q then -- one tap clears the topic and the search
+        table.insert(nav, { text = "✕  BỎ LỌC", font_size = 19, callback = function() f.topic, f.q = nil, nil; self:showNotebook(1, tab) end })
+    end
+    table.insert(nav, { text = "VỀ TRANG CHÍNH", font_size = 19, callback = function() self:showHome() end })
+    local sub = { string.format("Trang %d/%d", page, pages) }
+    if f.topic then table.insert(sub, f.topic) end
+    if f.q then table.insert(sub, "“" .. f.q .. "”") end
+    if #sub == 1 then table.insert(sub, "● = mức nhớ, 5 ● là đã thuộc") end
     local learned, mastered = L.totals(self.st)
-    self:render(string.format("Sổ tay  ·  %d từ  ·  %d từ đã thuộc", learned, mastered),
-        string.format("Trang %d/%d  ·  ● = mức độ nhớ", page, pages),
-        function() self:showHome() end, { self:buttons(tabs, 3, 52), self:buttons(rows, 1, 48) }, self:buttons(nav, 4, 52))
+    self:render(string.format("Sổ tay  ·  %d từ  ·  %d từ đã thuộc", learned, mastered), table.concat(sub, "  ·  "),
+        function() self:showHome() end, { self:buttons(top, 4, 52), self:buttons(tabs, 3, 52), self:buttons(rows, 1, 48) },
+        self:buttons(nav, 4, 52))
+end
+
+-- The topics that have learned words, with how many: pick one to see only its words (or all of them again).
+function Journey:showTopics(page)
+    local f = self.nb or {}
+    self.nb = f
+    local order, count = {}, {}
+    for _, m in ipairs(self.maps) do
+        for _, c in ipairs(m.words) do
+            if self.st.words[c.w] then
+                local t = topic(m)
+                if not count[t] then count[t] = 0; table.insert(order, t) end
+                count[t] = count[t] + 1
+            end
+        end
+    end
+    local entries = { { text = (f.topic and "" or "✓  ") .. "Tất cả chủ đề", topic = false } }
+    for _, t in ipairs(order) do
+        table.insert(entries, { text = string.format("%s%s  ·  %d từ", f.topic == t and "✓  " or "", t, count[t]), topic = t })
+    end
+    local per = 8
+    local pages = math.max(1, math.ceil(#entries / per))
+    page = math.max(1, math.min(page or 1, pages))
+    local rows = {}
+    for i = (page - 1) * per + 1, math.min(#entries, page * per) do
+        local e = entries[i]
+        table.insert(rows, { text = e.text, align = "left", font_size = 19,
+            callback = function() f.topic = e.topic or nil; self:showNotebook(1, f.tab) end })
+    end
+    local function go(label, p) return { text = label, font_size = 19, callback = function() if p ~= page then self:showTopics(p) end end } end
+    self:render("Sổ tay  ·  Chọn chủ đề", string.format("Trang %d/%d", page, pages), function() self:showNotebook(1, f.tab) end,
+        { self:buttons(rows, 1, 52) }, self:buttons({ go("◀  TRƯỚC", math.max(1, page - 1)), go("SAU  ▶", math.min(pages, page + 1)),
+            { text = "QUAY LẠI", font_size = 19, callback = function() self:showNotebook(1, f.tab) end } }, 3, 52))
+end
+
+-- Search the notebook: an English word or a Vietnamese meaning, accents optional; it runs on Tìm, not on every key.
+function Journey:askSearch()
+    local f = self.nb or {}
+    self.nb = f
+    local dlg
+    dlg = InputDialog:new{
+        title = "Tìm trong Sổ tay", input = f.q or "", input_hint = "Từ tiếng Anh hoặc nghĩa tiếng Việt",
+        buttons = { {
+            { text = "Hủy", id = "close", callback = function() UIManager:close(dlg) end },
+            { text = "Bỏ tìm", callback = function() UIManager:close(dlg); f.q = nil; self:showNotebook(1, f.tab) end },
+            { text = "Tìm", is_enter_default = true, callback = function()
+                local t = dlg:getInputText():match("^%s*(.-)%s*$")
+                UIManager:close(dlg)
+                f.q = t ~= "" and t or nil
+                self:showNotebook(1, f.tab)
+            end },
+        } },
+    }
+    UIManager:show(dlg)
+    dlg:onShowKeyboard()
 end
 

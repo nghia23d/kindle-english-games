@@ -2,7 +2,8 @@
 -- The games are published to a public GitHub repo by ~/kindle/src/ota/release.sh: manifest.json + manifest.sig + the files,
 -- served at <base url>/<package name>/<relpath>. Each version is also tagged (ref "v5"): the manifest is read from
 -- the branch, the files from its tag, so a manifest and its files always match.
--- manifest.json: { n, ref, version, notes, packages = { { name, base, files = { [relpath] = { md5, size } } } } }
+-- manifest.json: { n, ref, version, notes, packages = { { name, base, files = { [relpath] = { md5, size } } } },
+--   remove = { plugin folder names no longer shipped } }
 --   base "plugins" = the folder holding KOReader's plugins; any other base is an absolute folder.
 -- manifest.sig = HMAC-SHA256 of manifest.json with the secret in ota_key (only on the Mac and the Kindle, never in the repo),
 -- so only what was signed on the Mac gets installed, whatever network the Kindle is on.
@@ -253,6 +254,14 @@ function U:apply(manifest, todo, progress)
         moved[#moved + 1] = { target = target, old = old }
     end
     rmtree(stage) -- the old copies go with it
+    -- a plugin of ours that is no longer shipped (merged into another): its folder goes, after the rest is in place.
+    -- Only "<name>.koplugin" folders right in the plugins folder, never one the manifest ships, never the updater.
+    for _, name in ipairs(type(manifest.remove) == "table" and manifest.remove or {}) do
+        if type(name) == "string" and name:match("^[%w_-]+%.koplugin$") and not pkg[name] and name ~= "englishupdate.koplugin" then
+            local path = self.plugins .. "/" .. name
+            if lfs.attributes(path, "mode") == "directory" then rmtree(path) end
+        end
+    end
     self:saveInstalled(manifest)
     return true
 end

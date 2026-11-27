@@ -64,7 +64,22 @@ function EnglishUpdate:check()
     end)
 end
 
+-- The games' saved progress, copied next to itself before an update changes anything (vocabquest.before_update.lua):
+-- a way back if a new version ever reads it wrongly.
+local function backup_progress()
+    local ok, DataStorage = pcall(require, "datastorage")
+    if not ok then return end
+    local dir = DataStorage:getSettingsDir()
+    local src = io.open(dir .. "/vocabquest.lua", "rb")
+    if not src then return end
+    local data = src:read("*a")
+    src:close()
+    local dst = io.open(dir .. "/vocabquest.before_update.lua", "wb")
+    if dst then dst:write(data); dst:close() end
+end
+
 function EnglishUpdate:install(up, manifest, todo)
+    backup_progress()
     local busy = InfoMessage:new{ text = "Đang tải bản cập nhật…" }
     UIManager:show(busy)
     UIManager:forceRePaint()

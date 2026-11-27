@@ -223,13 +223,41 @@ function Journey:bar(ratio, width, height)
         fillcolor = Blitbuffer.COLOR_BLACK }
 end
 
+-- A boss fight's state on its own white panel (laid across the top of the picture): the boss's HP and the hearts left.
+function Journey:bossHud(hp, hp_max, hearts, hearts_max)
+    local pad, gap = px(8), px(20)
+    local half = math.floor((self.card_w - 2 * Size.border.thick - 2 * px(10) - 2 * pad - 2 * Size.border.thin - gap) / 2)
+    local function side(label, cur, max)
+        cur = math.max(0, cur)
+        return vgroup({
+            self:text(string.format("%s  %d/%d", label, cur, max), 15, { bold = true, width = half }),
+            VerticalSpan:new{ width = px(3) },
+            self:bar(cur / math.max(1, max), half, px(12)),
+        })
+    end
+    return FrameContainer:new{ bordersize = Size.border.thin, radius = Size.radius.window, padding = pad,
+        background = Blitbuffer.COLOR_WHITE,
+        hgroup({ side("BOSS", hp, hp_max), HorizontalSpan:new{ width = gap }, side("TIM CỦA BẠN", hearts, hearts_max) }) }
+end
+
 -- The chặng's picture across a card, labels laid over it: tl = top left (black), tr = top right (black), bl = bottom left,
--- note = bottom left (black): the longest of its texts that fits the picture's width.
-function Journey:picture(m, h, tl, tr, bl, note, note_tap)
+-- note = bottom left (black): the longest of its texts that fits the picture's width; hud = a boss fight's panel on top;
+-- boss = a grammar boss's picture instead of the chặng's (m unused).
+function Journey:picture(m, h, tl, tr, bl, note, note_tap, hud, boss)
     local bw = self.card_w - 2 * Size.border.thick
     local over = OverlapGroup:new{ dimen = Geom:new{ w = bw, h = h } }
-    local pic = self:mapArt("hero/", m, nil, bw, h)
+    local pic
+    if boss then -- a grammar boss: its square scene (white around it) in the middle
+        pic = self:art(string.format("boss/boss%d.png", boss), h, h)
+        if pic then pic.overlap_offset = { math.floor((bw - h) / 2), 0 } end
+    else
+        pic = self:mapArt("hero/", m, nil, bw, h)
+    end
     if pic then table.insert(over, pic) end
+    if hud then -- a boss fight's HP and hearts, on their own white panel across the top
+        hud.overlap_offset = { px(10), px(10) }
+        table.insert(over, hud)
+    end
     if tl then
         local c = self:chip(tl, 15, { invert = true })
         c.overlap_offset = { px(10), px(10) }
@@ -284,31 +312,47 @@ end
 
 -- Flame, days in a row and this week's study days (shared with the other English games), then today's goal.
 function Journey:dayCard()
-    local n = Streak.current()
-    local fs = px(56)
-    local flame = self:art("streak/flame.png", fs, fs)
-    local week = HorizontalGroup:new{ align = "top" }
-    local cell = px(38)
-    for _, d in ipairs(Streak.week()) do
-        local faint = d.future or (not d.studied and not d.is_today)
-        table.insert(week, vgroup({
-            self:text(d.label, 14, { bold = d.is_today, align = "center", width = cell, color = not d.is_today and GRAY or nil }),
-            self:text(d.studied and "●" or "○", 25, { align = "center", width = cell, color = faint and Blitbuffer.COLOR_GRAY_9 or nil }),
-        }, "center"))
+    return self:card({ self:missionsGrid() }, { pad = px(10) })
+end
+
+-- Nhiệm vụ hôm nay: the missions in a 2 x 2 grid, each one not done yet a tap away (✓ = done).
+function Journey:missionsGrid()
+    local st, today = self.st, self:today()
+    local due = #L.due(st, today)
+    local gp, gre = L.grammar_next(st, self.maps, self.G or {}, today)
+    local open = false
+    for _, p in ipairs(self.G or {}) do if L.pattern_open(st, self.maps, p) then open = true; break end end
+    local ms = L.missions(st, today, L.reviews_left(st, today, due), L.goal(st, today), open)
+    local go = {
+        review = due > 0 and function() self:startReview() end,
+        new = function() self:startLesson() end,
+        grammar = function() if gp then self:showLesson(gp, gre) else self:showPatterns() end end,
+        challenge = function() self:startChallenge() end,
+    }
+    local w = math.floor((self.inner_w - 3 * px(6)) / 4)
+    local function cell(m)
+        if not m then return HorizontalSpan:new{ width = w } end
+        local act = not m.done and go[m.id]
+        local box = FrameContainer:new{ bordersize = Size.border.thin, radius = Size.radius.window, padding = px(5),
+            padding_left = px(6), padding_right = px(4), color = m.done and Blitbuffer.COLOR_GRAY_9 or nil,
+            self:text((m.done and "✓ " or "○ ") .. m.text .. (act and " ›" or ""), 14,
+                { bold = not m.done, width = w - px(10) - 2 * Size.border.thin, color = m.done and GRAY or nil }) }
+        return act and Tap:new{ callback = act, box } or box
     end
-    local text_w = self.inner_w - week:getSize().w - fs - px(12)
-    return self:card({
-        hgroup({
-            flame or HorizontalSpan:new{ width = fs },
-            HorizontalSpan:new{ width = px(12) },
-            self:text(n > 0 and string.format("%d ngày liên tiếp", n) or "Bắt đầu chuỗi ngày!", 21, { bold = true, width = text_w }),
-            week,
-        }),
-        self:gap(8),
-        self:text(self:goalLine(), 17, { bold = true }),
-        self:gap(4),
-        self:bar(self:dayProgress(), self.inner_w, px(12)),
-    }, { pad = px(10) })
+    local done = 0
+    for _, m in ipairs(ms) do if m.done then done = done + 1 end end
+    local n = Streak.current() -- the streak (shared by the games) and the missions in one row
+    local fs = px(30)
+    local flame = self:art("streak/flame.png", fs, fs)
+    local head = string.format("%s  ·  NHIỆM VỤ HÔM NAY %d/%d%s", n > 0 and string.format("%d ngày liên tiếp", n) or "Bắt đầu chuỗi ngày!",
+        done, #ms, done == #ms and string.format("  ·  ✓ +%d điểm", L.XP.missions) or "")
+    return vgroup({
+        hgroup({ flame or HorizontalSpan:new{ width = fs }, HorizontalSpan:new{ width = px(8) },
+            self:text(head, 16, { bold = true, width = self.inner_w - fs - px(8) }) }),
+        self:gap(6),
+        hgroup({ cell(ms[1]), HorizontalSpan:new{ width = px(6) }, cell(ms[2]), HorizontalSpan:new{ width = px(6) }, cell(ms[3]),
+            HorizontalSpan:new{ width = px(6) }, cell(ms[4]) }, "top"),
+    })
 end
 
 -- The chặng's lessons and its test in a row: done (gray, ✓), next (black), later (light). Tapping the next lesson
@@ -337,7 +381,7 @@ function Journey:lessonPath(m, k, ci)
         table.insert(row, HorizontalSpan:new{ width = sep })
     end
     local passed = st.passed[m.id]
-    local t = node(passed and stars(passed) or "KIỂM TRA", test_w, passed and "done" or (k == nil and "next" or "later"))
+    local t = node(passed and stars(passed) or "BOSS", test_w, passed and "done" or (k == nil and "next" or "later"))
     table.insert(row, passed and t or Tap:new{ callback = function() self:testNode(ci, k) end, t })
     return row
 end
@@ -346,11 +390,11 @@ function Journey:testNode(ci, k)
     if not k then return self:startTest(ci) end -- every word learned: the chặng's own test
     local n = L.skip_size(self.st, self.maps[ci])
     if not L.can_skip(self.st, self.maps[ci]) then -- a few words left: their lessons, then the real test
-        UIManager:show(InfoMessage:new{ text = string.format("Còn %d từ chưa học: học nốt rồi làm bài kiểm tra nhé.", n), timeout = 3 })
+        UIManager:show(InfoMessage:new{ text = string.format("Còn %d từ chưa học: học nốt rồi đánh boss chặng nhé.", n), timeout = 3 })
         return
     end
     UIManager:show(ConfirmBox:new{
-        text = string.format("Kiểm tra vượt chặng: %d câu về các từ chưa học của chặng.\nĐúng %d/%d câu là qua chặng luôn. "
+        text = string.format("Đánh boss vượt chặng: %d câu về các từ chưa học của chặng.\nĐúng %d/%d câu là qua chặng luôn. "
             .. "Từ bạn trả lời đúng sẽ ôn lại sau 4 ngày, từ trả lời sai thì ôn ngày mai.", n, L.need(n, L.SKIP_PASS), n),
         ok_text = "Làm bài", cancel_text = "Để sau", ok_callback = function() self:startTest(ci, true) end,
     })

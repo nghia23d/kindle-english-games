@@ -21,7 +21,7 @@ L.REVIEW_FIRST = 150                  -- this many due (more than a day's worth)
 L.SKIP_PASS, L.SKIP_SIZE = 0.9, 30    -- a test to skip a chặng's lessons: all its words not learned yet (a chặng has 15-29), 90% to pass
 L.SKIP_MIN = 10                       -- ...only while at least this many are left (fewer: the lessons and the real test)
 L.TEST_OWN, L.TEST_PASS = 15, 0.8     -- a chặng's test: 10-15 of its words, plus older words
-L.XP = { learn = 5, right = 10, wrong = 2, guess = 0, goal = 30, test = 100, star = 50, combo = 5 } -- a wrong guess: no points, no penalty
+L.XP = { learn = 5, right = 10, wrong = 2, guess = 0, goal = 30, test = 100, star = 50, combo = 5, missions = 50 } -- a wrong guess: no points, no penalty
 L.COMBO = 5                           -- every 5 right answers in a row: bonus points
 -- a day of the goal is about 1.500 points: Huyền thoại comes near the end of the journey
 L.RANKS = { { 0, "Tân binh" }, { 2000, "Lữ khách" }, { 8000, "Nhà thám hiểm" }, { 25000, "Hiệp sĩ chữ" },
@@ -44,7 +44,7 @@ end
 -- (stamps, tests, goal and current are left over from the 14-stop version and no longer read.)
 function L.fresh()
     return { words = {}, streak = 0, best = 0, last = nil, xp = 0, answers = 0, rights = 0, sessions = 0,
-        ach = {}, passed = {}, today = { day = -1, learned = 0, reviewed = 0, done = false } }
+        ach = {}, passed = {}, today = { day = -1, learned = 0, reviewed = 0, done = false }, grammar = {} }
 end
 
 -- Saved progress from older versions, run at every start (each step does its work once):
@@ -803,17 +803,27 @@ function L.skip_size(st, m)
 end
 function L.can_skip(st, m) return L.skip_size(st, m) >= L.SKIP_MIN end
 
+L.BIG_EVERY = 10 -- every 10th chặng's boss is a Boss lớn: older words asked again, and every one of them counts
+L.BIG_OLD = 15
+function L.is_big(pos) return pos ~= nil and pos % L.BIG_EVERY == 0 end
+-- Older words on top of a chặng boss's own words: 30% as many, 2% more every 10 chặng (harder as the journey goes);
+-- a Boss lớn asks L.BIG_OLD of them.
+function L.older_count(own, pos)
+    if L.is_big(pos) then return math.min(30, L.BIG_OLD + math.floor(pos / 10) - 1) end -- 15, 16, 17… one more each Boss lớn
+    return math.floor(own * (0.3 + 0.02 * math.floor((pos or 0) / 10)) + 0.5)
+end
+
 -- How many questions the chặng's test will ask: its own words, and older words on top (as L.test_questions picks them).
-function L.test_counts(st, m, idx, today)
+function L.test_counts(st, m, idx, today, pos)
     local own, here, older = L.test_own(m), {}, 0
     for _, c in ipairs(m.words) do here[c.w] = true end
     for w, s in pairs(st.words) do
         if idx[w] and not here[w] and not (today and s.l == today) then older = older + 1 end
     end
-    return own, math.min(older, math.floor(own * 0.3 + 0.5))
+    return own, math.min(older, L.older_count(own, pos))
 end
 
-function L.test_questions(st, m, all, rng, idx, today, skip)
+function L.test_questions(st, m, all, rng, idx, today, skip, pos)
     rng = rng or math.random
     local own = skip and L.skip_size(st, m) or L.test_own(m)
     local mine, older = {}, {}
@@ -836,7 +846,7 @@ function L.test_questions(st, m, all, rng, idx, today, skip)
     end
     table.sort(mine, function(a, b) return a.key > b.key end)
     table.sort(older, function(a, b) return a.key > b.key end)
-    local n_old = skip and 0 or math.min(#older, math.floor(own * 0.3 + 0.5))
+    local n_old = skip and 0 or math.min(#older, L.older_count(own, pos))
     local pick = {}
     for i = 1, math.min(own, #mine) do pick[#pick + 1] = mine[i] end
     for i = 1, n_old do pick[#pick + 1] = older[i] end
@@ -915,7 +925,7 @@ local BADGES = {
     { "night_owl", "Cú đêm", "Học sau 10 giờ tối", "badge/owl", function(_, c) return c.hour and (c.hour >= 22 or c.hour < 4) end },
     { "early_bird", "Chim dậy sớm", "Học lúc 4–7 giờ sáng", "badge/bird", function(_, c) return c.hour and c.hour >= 4 and c.hour < 7 end },
     { "comeback", "Trở lại", "Quay lại học sau 3 ngày nghỉ", "badge/comeback", function(_, c) return c.gap and c.gap >= 4 end },
-    { "test_3star", "Thủ khoa", "Đạt 3 sao trong một bài kiểm tra", "badge/test", function(st) for _, s in pairs(st.passed) do if s >= 3 then return true end end return false end },
+    { "test_3star", "Thủ khoa", "Đạt 3 sao khi đánh boss chặng", "badge/test", function(st) for _, s in pairs(st.passed) do if s >= 3 then return true end end return false end },
     { "stamps_3", "Khởi hành", "Qua 5 chặng", "badge/traveler", function(st) return passed(st) >= 5 end },
     { "stamps_7", "Đường dài", "Qua 30 chặng", "badge/traveler", function(st) return passed(st) >= 30 end },
     { "stamps_all", "Về đích", "Đi hết hành trình", "badge/globe", function(st, c) return passed(st) >= c.nmaps end },
@@ -947,6 +957,162 @@ function L.check_achievements(st, list, ctx, today)
         end
     end
     return new
+end
+
+-- Lower case without Vietnamese marks ("Tiến bộ" -> "tien bo"): a search matches typed with or without accents.
+local FOLD = {}
+for base, chars in pairs({ a = "aàáảãạăằắẳẵặâầấẩẫậAÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬ", e = "eèéẻẽẹêềếểễệEÈÉẺẼẸÊỀẾỂỄỆ", i = "iìíỉĩịIÌÍỈĨỊ",
+        o = "oòóỏõọôồốổỗộơờớởỡợOÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢ", u = "uùúủũụưừứửữựUÙÚỦŨỤƯỪỨỬỮỰ", y = "yỳýỷỹỵYỲÝỶỸỴ", d = "dđDĐ" }) do
+    for ch in chars:gmatch("[\1-\127\194-\244][\128-\191]*") do FOLD[ch] = base end
+end
+function L.fold(s)
+    return (s:gsub("[\1-\127\194-\244][\128-\191]*", function(ch) return FOLD[ch] or ch:lower() end))
+end
+
+---- Mẫu câu: grammar patterns, each a short lesson and a boss fight on its questions --------------------------------
+L.GRAMMAR_GAPS = { 3, 10, 30, 90 } -- days until a won pattern's short refight, by box 1..4
+L.WARMUP = 3                       -- the pattern's easiest questions, answered before the fight (a miss costs no heart)
+L.FIGHT = 10                       -- questions in a first fight (the next easiest after the warm-up)
+L.REFIGHT = 5                      -- questions in a refight
+L.HEARTS = 3                       -- mistakes that lose a grammar fight
+
+-- A pattern opens once the chặng before it (its `after`) is passed; it never blocks the vocabulary path.
+function L.pattern_open(st, maps, p)
+    return L.current(st, maps) > p.after or st.passed[maps[#maps].id] ~= nil
+end
+
+-- The one pattern the home screen suggests: a refight that is due, else the first open pattern not won yet.
+function L.grammar_next(st, maps, G, today)
+    local g = st.grammar or {}
+    for _, p in ipairs(G) do
+        local s = g[p.id]
+        if s and (s.stars or 0) > 0 and s.d and s.d <= today then return p, true end
+    end
+    for _, p in ipairs(G) do
+        if L.pattern_open(st, maps, p) and ((g[p.id] or {}).stars or 0) == 0 then return p, false end
+    end
+end
+
+-- The questions of a fight: first fight = the warm-up (the pattern's own plain warm-up questions, else its easiest)
+-- and the next ones, easy to hard; refight = a few, those missed before first, in a random order.
+function L.fight_plan(st, p, refight, rng)
+    rng = rng or math.random
+    local qs = p.qs
+    if not refight then
+        local warm, fight = {}, {}
+        for i, q in ipairs(p.warm or {}) do if i <= L.WARMUP then table.insert(warm, q) end end
+        for _, q in ipairs(qs) do
+            if #warm < L.WARMUP and not p.warm then table.insert(warm, q) elseif #fight < L.FIGHT then table.insert(fight, q) end
+        end
+        return warm, fight
+    end
+    local missed = ((st.grammar or {})[p.id] or {}).miss or {}
+    local size = L.refight_size(st, p)
+    local pool = {}
+    for _, q in ipairs(qs) do table.insert(pool, { q = q, w = (missed[q.id] and 0 or 1) + rng() }) end
+    table.sort(pool, function(a, b) return a.w < b.w end)
+    local fight = {}
+    for i = 1, math.min(size, #pool) do fight[i] = pool[i].q end
+    return {}, fight
+end
+
+-- A refight grows with the pattern's box: 5, 7, 9, then 10 questions.
+function L.refight_size(st, p)
+    local b = (((st.grammar or {})[p.id] or {}).b or 1)
+    return math.min(L.FIGHT, L.REFIGHT + 2 * (b - 1))
+end
+
+-- Stars of a won fight: no mistake and no hint = 3, at most one mistake = 2, else 1.
+function L.fight_stars(misses, hints)
+    if misses == 0 and hints == 0 then return 3 end
+    return misses <= 1 and 2 or 1
+end
+
+-- Store a finished grammar fight. won: the boss was beaten; missed: question ids answered wrong. Returns whether
+-- this was the pattern's first win. A won pattern comes back for a refight after 3, 10, 30 and 90 days; a lost refight
+-- comes back the next day.
+function L.grammar_finish(st, p, won, stars, missed, today)
+    st.grammar = st.grammar or {}
+    local s = st.grammar[p.id] or { stars = 0, tries = 0, miss = {} }
+    st.grammar[p.id] = s
+    s.tries = s.tries + 1
+    s.miss = s.miss or {}
+    for _, id in ipairs(missed) do s.miss[id] = true end
+    local first = won and (s.stars or 0) == 0
+    if won then
+        if stars > s.stars then
+            if s.stars == 0 then st.xp = st.xp + L.XP.test end
+            st.xp = st.xp + L.XP.star * (stars - s.stars)
+            s.stars = stars
+        end
+        s.b = s.b and math.min(s.b + 1, #L.GRAMMAR_GAPS) or 1
+        s.d = today + L.GRAMMAR_GAPS[s.b]
+    elseif s.stars > 0 then
+        s.b, s.d = 1, today + 1
+    end
+    return first
+end
+
+---- Nhiệm vụ hôm nay and Thử thách ngày ------------------------------------------------------------------------------
+L.CHALLENGE = 5        -- questions in the daily challenge
+L.CHALLENGE_REVIEW = 2 -- of them, from won Mẫu câu patterns (when there are any)
+-- the daily challenge grows along the journey: 5 questions, one more every 40 chặng (9 at most)
+function L.challenge_size(pos) return math.min(9, L.CHALLENGE + math.floor((pos or 0) / 40)) end
+
+-- The level band of the daily challenge, from how far the journey is: B1 first, C2 near the end.
+function L.challenge_level(pos, nmaps)
+    local r = pos / math.max(1, nmaps)
+    return r < 0.35 and "B1" or r < 0.65 and "B2" or r < 0.85 and "C1" or "C2"
+end
+
+-- The daily challenge: questions of the band not asked before (the band starts over once all are asked), and a
+-- couple from won patterns to keep them fresh.
+function L.challenge_plan(st, pool, G, level, rng, n)
+    rng = rng or math.random
+    n = n or L.CHALLENGE
+    st.chal_seen = st.chal_seen or {}
+    local fresh = {}
+    for _, q in ipairs(pool) do if q.level == level and not st.chal_seen[q.id] then table.insert(fresh, q) end end
+    local review = {}
+    for _, p in ipairs(G or {}) do
+        if (((st.grammar or {})[p.id] or {}).stars or 0) > 0 then for _, q in ipairs(p.qs) do table.insert(review, q) end end
+    end
+    local n_review = math.min(#review, L.CHALLENGE_REVIEW)
+    if #fresh < n - n_review then -- the band is used up: it starts over
+        for _, q in ipairs(pool) do if q.level == level then st.chal_seen[q.id] = nil end end
+        fresh = {}
+        for _, q in ipairs(pool) do if q.level == level then table.insert(fresh, q) end end
+    end
+    local out = {}
+    for _ = 1, math.min(#fresh, n - n_review) do table.insert(out, table.remove(fresh, rng(#fresh))) end
+    for _ = 1, n_review do table.insert(out, table.remove(review, rng(#review))) end
+    for _, q in ipairs(out) do st.chal_seen[q.id] = true end
+    return out
+end
+
+-- Today's missions, in a fixed order: the due reviews, the new words, a Mẫu câu fight (when one is open), the daily
+-- challenge. left: reviews still due today; goal: today's new words.
+function L.missions(st, today, left, goal, grammar_open)
+    local t = L.today_rec(st, today)
+    local rv = t.reviewed + left
+    local ms = {
+        { id = "review", done = left == 0, text = rv == 0 and "Không có từ cần ôn" or string.format("Ôn từ đến hạn %d/%d", t.reviewed, rv) },
+        { id = "new", done = t.learned >= goal, text = string.format("Học từ mới %d/%d", math.min(t.learned, goal), goal) },
+    }
+    if grammar_open then table.insert(ms, { id = "grammar", done = t.gram == true, text = "Một trận Mẫu câu" }) end
+    table.insert(ms, { id = "challenge", done = t.chal ~= nil,
+        text = t.chal and string.format("Thử thách ngày %d/%d", t.chal, t.chal_n or L.CHALLENGE) or "Thử thách ngày" })
+    return ms
+end
+
+-- All of today's missions done: the bonus, once a day. Returns whether it was paid now.
+function L.missions_bonus(st, today, ms)
+    local t = L.today_rec(st, today)
+    if t.mbonus then return false end
+    for _, x in ipairs(ms) do if not x.done then return false end end
+    t.mbonus = true
+    st.xp = st.xp + L.XP.missions
+    return true
 end
 
 return L
