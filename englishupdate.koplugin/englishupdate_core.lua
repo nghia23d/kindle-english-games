@@ -132,7 +132,7 @@ function U:changes(manifest)
                 local f = p.files[rel]
                 local had = (old[p.name] or {})[rel]
                 if not had or had.md5 ~= f.md5 or lfs.attributes(dest .. "/" .. rel, "mode") ~= "file" then
-                    table.insert(todo, { pkg = p.name, dest = dest, rel = rel, md5 = f.md5, size = f.size })
+                    table.insert(todo, { pkg = p.name, dest = dest, rel = rel, md5 = f.md5, size = f.size, offset = f.offset })
                     bytes = bytes + (f.size or 0)
                 end
             end
@@ -141,18 +141,79 @@ function U:changes(manifest)
     return todo, bytes
 end
 
+-- From this many files of one package, download the package's pack once instead: on the Kindle every file costs
+-- a new secure connection (about 1.5 s), so 124 single files took 3 minutes.
+local PACK_MIN = 6
+
+-- Copy `size` bytes at `offset` of file `src` into the new file `dst`.
+local function copy_range(src, offset, size, dst)
+    local i, o = io.open(src, "rb"), io.open(dst, "wb")
+    if not (i and o) then
+        if i then i:close() end
+        if o then o:close() end
+        return nil, "không ghi được " .. dst
+    end
+    i:seek("set", offset)
+    local left = size
+    while left > 0 do
+        local chunk = i:read(math.min(left, 65536))
+        if not chunk then break end
+        o:write(chunk)
+        left = left - #chunk
+    end
+    i:close(); o:close()
+    if left > 0 then return nil, "gói tải về bị thiếu" end
+    return true
+end
+
 -- Download everything into a staging folder and check it; only then move the files into place.
-function U:apply(manifest, todo)
+-- progress(done, total): bytes downloaded so far, for the screen.
+function U:apply(manifest, todo, progress)
+    if type(progress) ~= "function" then progress = nil end -- apply(m, up:changes(m)) passes the byte count here
     local stage = self.plugins .. "/.englishupdate_staging"
     rmtree(stage)
+    mkdirs(stage)
+    local pkg, count, packs, done, total = {}, {}, {}, 0, 0
+    for _, p in ipairs(manifest.packages) do pkg[p.name] = p end
+    for _, t in ipairs(todo) do count[t.pkg] = (count[t.pkg] or 0) + 1 end
+    for name, n in pairs(count) do
+        local pk = pkg[name] and pkg[name].pack
+        if n >= PACK_MIN and type(pk) == "table" and pk.size and name:match("^[%w._-]+$") then
+            packs[name] = pk; total = total + pk.size
+        end
+    end
+    for _, t in ipairs(todo) do if not packs[t.pkg] then total = total + (t.size or 0) end end
+    local function counted(sink) -- passes the data on, counting it
+        return function()
+            local s = sink()
+            return function(chunk, err)
+                if chunk then
+                    done = done + #chunk
+                    if progress then progress(done, total) end
+                end
+                return s(chunk, err)
+            end
+        end
+    end
+    for name, pk in pairs(packs) do -- a failed pack is not an error: its files then come one by one
+        local path = stage .. "/" .. name .. ".pack"
+        local f = io.open(path, "wb")
+        local ok = f and U.http_get(self.base .. "/packs/" .. name .. ".pack", counted(U.sink_file(f)))
+        if f then pcall(io.close, f) end
+        packs[name] = ok and lfs.attributes(path, "size") == pk.size and path or nil
+    end
     for i, t in ipairs(todo) do
         if t.rel:find("%.%.") or t.rel:sub(1, 1) == "/" then rmtree(stage); return nil, "đường dẫn không hợp lệ: " .. t.rel end
         local tmp = string.format("%s/%d", stage, i)
-        mkdirs(stage)
-        local f = io.open(tmp, "wb")
-        if not f then rmtree(stage); return nil, "không ghi được " .. tmp end
-        local ok, err = U.http_get(self.base .. "/" .. t.pkg .. "/" .. t.rel, U.sink_file(f))
-        pcall(io.close, f)
+        local ok, err
+        if packs[t.pkg] and t.offset then
+            ok, err = copy_range(packs[t.pkg], t.offset, t.size, tmp)
+        else
+            local f = io.open(tmp, "wb")
+            if not f then rmtree(stage); return nil, "không ghi được " .. tmp end
+            ok, err = U.http_get(self.base .. "/" .. t.pkg .. "/" .. t.rel, counted(U.sink_file(f)))
+            pcall(io.close, f)
+        end
         if not ok then rmtree(stage); return nil, t.rel .. ": " .. tostring(err) end
         if lfs.attributes(tmp, "size") ~= t.size or U.md5(tmp) ~= t.md5 then
             rmtree(stage); return nil, t.rel .. ": tệp tải về bị lỗi"

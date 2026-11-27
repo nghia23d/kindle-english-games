@@ -67,7 +67,15 @@ function EnglishUpdate:install(up, manifest, todo)
     local busy = InfoMessage:new{ text = "Đang tải bản cập nhật…" }
     UIManager:show(busy)
     UIManager:forceRePaint()
-    local ok, err = up:apply(manifest, todo)
+    local shown = os.time()
+    local ok, err = up:apply(manifest, todo, function(done, total)
+        if os.time() - shown < 2 then return end -- e-ink is slow to redraw: a new percentage every 2 seconds at most
+        shown = os.time()
+        UIManager:close(busy)
+        busy = InfoMessage:new{ text = string.format("Đang tải bản cập nhật… %d%%", math.min(99, math.floor(100 * done / math.max(total, 1)))) }
+        UIManager:show(busy)
+        UIManager:forceRePaint()
+    end)
     UIManager:close(busy)
     if not ok then
         return say("Cập nhật chưa thành công, game vẫn giữ bản cũ.\n\n" .. tostring(err))
