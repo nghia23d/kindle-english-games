@@ -128,8 +128,8 @@ end
 local LEAD = { "sự", "việc", "cái", "người", "được", "bị", "nỗi", "niềm", "cuộc", "điều", "những", "các" }
 local function senses(vi)
     local t = {}
-    for p in vi:gmatch("[^;,]+") do
-        local part = p:find("(", 1, true) and p:gsub("%b()", "") or p
+    -- notes in brackets go first: they can hold commas ("nội dung giả (video, ảnh) làm bằng AI")
+    for part in (vi:find("(", 1, true) and vi:gsub("%b()", "") or vi):gmatch("[^;,]+") do
         local s = part:match("^%s*(.-)%s*$"):lower()
         if s ~= "" then
             t[s] = true
@@ -908,17 +908,17 @@ local BADGES = {
     { "streak_7", "Lửa bền", "Học 7 ngày liên tiếp", "badge/streak", function(st, c) return math.max(st.best, c.best or 0) >= 7 end },
     { "streak_30", "Ngọn đuốc", "Học 30 ngày liên tiếp", "badge/streak", function(st, c) return math.max(st.best, c.best or 0) >= 30 end },
     { "streak_100", "Lửa thiêng", "Học 100 ngày liên tiếp", "badge/streak", function(st, c) return math.max(st.best, c.best or 0) >= 100 end },
-    { "answers_500", "Chăm chỉ", "Trả lời 1000 câu", "badge/reviews", function(st) return st.answers >= 1000 end },
-    { "answers_3000", "Kiên trì", "Trả lời 10000 câu", "badge/reviews", function(st) return st.answers >= 10000 end },
-    { "perfect", "Hoàn hảo", "Làm một bài không sai câu nào", "badge/perfect",
+    { "answers_500", "Chăm chỉ", "Trả lời 1.000 câu", "badge/reviews", function(st) return st.answers >= 1000 end },
+    { "answers_3000", "Kiên trì", "Trả lời 10.000 câu", "badge/reviews", function(st) return st.answers >= 10000 end },
+    { "perfect", "Hoàn hảo", "Làm đúng hết một bài từ 10 câu trở lên", "badge/perfect",
         function(_, c) return (c.session_total or 0) >= 10 and c.session_right == c.session_total end },
     { "night_owl", "Cú đêm", "Học sau 10 giờ tối", "badge/owl", function(_, c) return c.hour and (c.hour >= 22 or c.hour < 4) end },
-    { "early_bird", "Chim sớm", "Học lúc 4–7 giờ sáng", "badge/bird", function(_, c) return c.hour and c.hour >= 4 and c.hour < 7 end },
+    { "early_bird", "Chim dậy sớm", "Học lúc 4–7 giờ sáng", "badge/bird", function(_, c) return c.hour and c.hour >= 4 and c.hour < 7 end },
     { "comeback", "Trở lại", "Quay lại học sau 3 ngày nghỉ", "badge/comeback", function(_, c) return c.gap and c.gap >= 4 end },
-    { "test_3star", "Thủ khoa", "Đạt 3 sao một bài kiểm tra", "badge/test", function(st) for _, s in pairs(st.passed) do if s >= 3 then return true end end return false end },
+    { "test_3star", "Thủ khoa", "Đạt 3 sao trong một bài kiểm tra", "badge/test", function(st) for _, s in pairs(st.passed) do if s >= 3 then return true end end return false end },
     { "stamps_3", "Khởi hành", "Qua 5 chặng", "badge/traveler", function(st) return passed(st) >= 5 end },
     { "stamps_7", "Đường dài", "Qua 30 chặng", "badge/traveler", function(st) return passed(st) >= 30 end },
-    { "stamps_all", "Về đích", "Qua cả hành trình", "badge/globe", function(st, c) return passed(st) >= c.nmaps end },
+    { "stamps_all", "Về đích", "Đi hết hành trình", "badge/globe", function(st, c) return passed(st) >= c.nmaps end },
 }
 
 -- Every badge, then one stamp per place: all its Cơ bản chặng passed.

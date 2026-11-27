@@ -351,7 +351,7 @@ function Journey:testNode(ci, k)
     end
     UIManager:show(ConfirmBox:new{
         text = string.format("Kiểm tra vượt chặng: %d câu về các từ chưa học của chặng.\nĐúng %d/%d câu là qua chặng luôn. "
-            .. "Từ trả lời đúng sẽ ôn lại sau 4 ngày, từ sai thì ôn ngày mai.", n, L.need(n, L.SKIP_PASS), n),
+            .. "Từ bạn trả lời đúng sẽ ôn lại sau 4 ngày, từ trả lời sai thì ôn ngày mai.", n, L.need(n, L.SKIP_PASS), n),
         ok_text = "Làm bài", cancel_text = "Để sau", ok_callback = function() self:startTest(ci, true) end,
     })
 end

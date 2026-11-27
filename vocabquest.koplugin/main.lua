@@ -71,10 +71,10 @@ function Journey:welcome()
         self.st.v2 = true
         self:save()
         local old = next(self.st.words) ~= nil or self.st.xp > 0
-        UIManager:show(InfoMessage:new{ text = (old and "Hành Trình Từ Vựng có cách học mới:\n" or "Chào mừng đến Hành Trình Từ Vựng!\n")
+        UIManager:show(InfoMessage:new{ text = (old and "Hành Trình Từ Vựng có cách học mới:\n" or "Chào mừng bạn đến với Hành Trình Từ Vựng!\n")
             .. "• Gặp từ mới thì đoán nghĩa trước, rồi xem thẻ từ.\n"
             .. "• Mỗi ngày 20 từ mới (ít hơn khi có nhiều từ cần ôn), muốn học thêm bao nhiêu cũng được.\n• Học khoảng 20 từ là có một bài kiểm tra.\n"
-            .. string.format("• %d chặng theo chủ đề, mỗi chặng một tranh riêng. Thấy dễ thì chạm ô KIỂM TRA để vượt chặng.", #self.maps)
+            .. string.format("• %d chặng theo chủ đề, mỗi chặng có một bức tranh riêng. Thấy dễ thì chạm ô KIỂM TRA để vượt chặng.", #self.maps)
             .. (old and "\n\nTừ đã học, điểm và chuỗi ngày của bạn vẫn giữ nguyên." or ""),
             dismiss_callback = function() self:askGoal() end }) -- a heavy day's question comes after the note
         return true
@@ -91,7 +91,7 @@ function Journey:askGoal()
     t.asked = true
     self:save()
     UIManager:show(ConfirmBox:new{
-        text = string.format("Hôm nay có %d từ quá hạn từ những ngày trước.\nĐề xuất học %d từ mới để kịp ôn (muốn học thêm vẫn được). "
+        text = string.format("Hôm nay có %d từ đã quá hạn ôn.\nĐề xuất học %d từ mới để kịp ôn (muốn học thêm vẫn được). "
             .. "Hay vẫn đặt mục tiêu %d từ mới?", t.overdue or 0, goal, L.GOAL),
         ok_text = string.format("Vẫn học %d từ", L.GOAL), cancel_text = string.format("Học %d từ", goal),
         ok_callback = function() t.goal = L.GOAL; self:save(); self:showHome() end,

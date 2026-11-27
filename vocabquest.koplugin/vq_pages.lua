@@ -46,7 +46,8 @@ function Journey:showMap(page)
                 elseif not passed then
                     self:showHome()
                 else
-                    UIManager:show(ConfirmBox:new{ text = string.format("Làm lại bài kiểm tra chặng %d để lấy thêm sao?", i),
+                    UIManager:show(ConfirmBox:new{ text = string.format(passed >= 3 and "Làm lại bài kiểm tra chặng %d?"
+                        or "Làm lại bài kiểm tra chặng %d để lấy thêm sao?", i),
                         ok_text = "Làm bài", cancel_text = "Để sau", ok_callback = function() self:startTest(i) end })
                 end
             end,

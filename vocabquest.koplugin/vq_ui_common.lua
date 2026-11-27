@@ -37,7 +37,7 @@ local POS_VI = { noun = "danh từ", verb = "động từ", adjective = "tính t
 local POS_UP = { noun = "DANH TỪ", verb = "ĐỘNG TỪ", adjective = "TÍNH TỪ", adverb = "TRẠNG TỪ",
     ["phrasal verb"] = "CỤM ĐỘNG TỪ", idiom = "THÀNH NGỮ", collocation = "CỤM TỪ" }
 local KIND = { new = "TỪ MỚI  ·  ĐOÁN NGHĨA TỪ IN ĐẬM", meaning = "TỪ IN ĐẬM NGHĨA LÀ GÌ?", meaning1 = "TỪ IN ĐẬM NGHĨA LÀ GÌ?",
-    vi2en = "CHỌN TỪ TIẾNG ANH CÓ NGHĨA",
+    vi2en = "CHỌN TỪ TIẾNG ANH CÓ NGHĨA NÀY",
     cloze_vi = "ĐIỀN TỪ VÀO CHỖ TRỐNG", cloze = "ĐIỀN TỪ VÀO CHỖ TRỐNG", cloze2 = "ĐIỀN TỪ VÀO CHỖ TRỐNG" }
 local HALF = { "Cơ bản", "Nâng cao" }
 -- The level a chặng's words really are (a "Cơ bản" chặng late in the journey can be mostly B2).

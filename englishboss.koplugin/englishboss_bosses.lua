@@ -22,7 +22,7 @@ return {
         taunts = { "Hồi xưa bà học giỏi lắm, bà have been xinh lắm!", "Để bà kể chuyện quá khứ cho mà nghe...", "Cháu sai rồi, bà biết từ năm 1990!" },
         hurt = { "Ui da, bà chưa từng thấy ai giỏi vậy!", "Cháu ăn gì mà học giỏi thế?" },
         rage = { "Bà chưa kể xong đâu! Hồi đó bà còn có một câu chuyện nữa..." },
-        defeat = "Bà Tám thở dài: \"Bà ĐÃ thua. Chuyện này bà sẽ kể cả xóm.\"",
+        defeat = "Bà Tám thở dài: \"Bà ĐÃ thua. Chuyện này bà sẽ kể cho cả xóm nghe.\"",
     },
     {
         name = "Robot Bị Động", level = "B2", hp = 3, face = "[ 0_0 ]",
@@ -35,9 +35,9 @@ return {
     {
         name = "Phù Thủy Nếu Như", level = "B2", hp = 3, face = "(  -_-)/*",
         intro = "\"If you had studied harder, you would have run away. Giờ thì muộn rồi!\"",
-        taunts = { "Nếu bạn giỏi, bạn đã không chọn đáp án đó!", "If I were you, I would cry.", "Unless bạn học bài, bạn sẽ thua!" },
+        taunts = { "Nếu ngươi giỏi, ngươi đã không chọn đáp án đó!", "If I were you, I would cry.", "Unless ngươi học bài, ngươi sẽ thua!" },
         hurt = { "Nếu ta biết trước, ta đã không đấu với ngươi!", "Gậy phép của ta... gãy rồi!" },
-        rage = { "Nếu ngươi nghĩ đã thắng, ngươi sẽ đã sai rồi! Ta hồi sinh!" },
+        rage = { "Nếu ngươi nghĩ mình đã thắng thì ngươi sai rồi! Ta hồi sinh!" },
         defeat = "\"If only I had learned mixed conditionals...\" Phù thủy biến mất trong làn khói.",
     },
     {
@@ -76,7 +76,7 @@ return {
         name = "Chúa Tể Từ Điển", level = "C2", hp = 5, rounds = 4, face = "\\(`O')/ !!!",
         intro = "Cuốn từ điển khổng lồ mở ra: \"Ta biết mọi từ. Ngươi biết mấy từ?\"",
         taunts = { "Ngươi sẽ bị sesquipedalian-ed!", "Mỗi lỗi sai làm ta dày thêm một trang!", "Ta là trùm cuối. Không có DLC cứu ngươi đâu." },
-        hurt = { "Trang 1047 của ta bị rách rồi!", "Không thể nào! Một người học lại mạnh thế này?!" },
+        hurt = { "Trang 1047 của ta bị rách rồi!", "Không thể nào! Một người học mà lại mạnh thế này?!" },
         rage = { "Ta có thêm một phụ lục! Và một phụ lục của phụ lục!" },
         defeat = "Từ điển gập lại. \"Ngươi đã master tiếng Anh. Trò chơi... kết thúc.\"",
     },

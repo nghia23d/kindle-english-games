@@ -99,7 +99,7 @@ function Journey:quitRun()
     UIManager:show(ConfirmBox:new{
         text = (self.run and self.run.kind == "test") and "Dừng bài kiểm tra?\nLần sau sẽ làm lại từ đầu."
             or "Dừng bài học?\nTừ đã học và điểm vẫn được giữ.",
-        ok_text = "Dừng", cancel_text = "Học tiếp",
+        ok_text = "Dừng", cancel_text = "Tiếp tục",
         ok_callback = function() self:save(); self:showHome() end,
     })
 end
@@ -142,7 +142,7 @@ function Journey:graded(right, c)
     r.right, r.combo = r.right + 1, r.combo + 1
     local bonus = r.combo % L.COMBO == 0
     if bonus then self.st.xp = self.st.xp + L.XP.combo end
-    local head = r.combo >= 3 and string.format("✓ %d CÂU LIỀN", r.combo) or "✓ ĐÚNG"
+    local head = r.combo >= 3 and string.format("✓ %d CÂU ĐÚNG LIỀN", r.combo) or "✓ ĐÚNG"
     head = head .. string.format("  +%d", L.XP.right + (bonus and L.XP.combo or 0))
     r.flash = { c and string.format("%s  ·  %s = %s", head, c.w, c.vi) or head,
         c and string.format("%s  ·  %s = %s", head, c.w, (c.vi:match("^[^;,]+") or c.vi):gsub("%s+$", "")) or head, head }
@@ -183,9 +183,9 @@ end
 
 -- "Think first": the question without its options, so the word is recalled before it can be recognised; one tap shows
 -- the options.
-local THINK = { vi2en = "NGHĨ RA TỪ TIẾNG ANH, RỒI XEM ĐÁP ÁN", cloze = "NGHĨ RA TỪ CẦN ĐIỀN, RỒI XEM ĐÁP ÁN",
-    cloze2 = "NGHĨ RA TỪ CẦN ĐIỀN, RỒI XEM ĐÁP ÁN", meaning = "NGHĨ RA NGHĨA TỪ IN ĐẬM, RỒI XEM ĐÁP ÁN",
-    meaning1 = "NGHĨ RA NGHĨA TỪ IN ĐẬM, RỒI XEM ĐÁP ÁN" }
+local THINK = { vi2en = "NGHĨ RA TỪ TIẾNG ANH, RỒI XEM CÁC LỰA CHỌN", cloze = "NGHĨ RA TỪ CẦN ĐIỀN, RỒI XEM CÁC LỰA CHỌN",
+    cloze2 = "NGHĨ RA TỪ CẦN ĐIỀN, RỒI XEM CÁC LỰA CHỌN", meaning = "NGHĨ RA NGHĨA TỪ IN ĐẬM, RỒI XEM CÁC LỰA CHỌN",
+    meaning1 = "NGHĨ RA NGHĨA TỪ IN ĐẬM, RỒI XEM CÁC LỰA CHỌN" }
 
 -- One question: the sentence and four answers in 2 x 2 (a "think first" question: the options after a tap).
 function Journey:showQuestion(q)
@@ -215,7 +215,7 @@ function Journey:showQuestion(q)
         table.insert(body, self:gap(10))
         table.insert(body, self:text(q.hint, 19, { color = GRAY }))
     end
-    self:questionScreen(q, body, hidden and self:buttons({ { text = "XEM ĐÁP ÁN  ▶", font_size = 23,
+    self:questionScreen(q, body, hidden and self:buttons({ { text = "XEM CÁC LỰA CHỌN  ▶", font_size = 23,
         callback = self:unlocked(function() q.revealed = true; self:showQuestion(q) end) } }, 1, 78) or self:buttons(rows, 2, 78))
 end
 
@@ -570,7 +570,7 @@ function Journey:finishTest()
     local nxt = self.maps[r.map + 1]
     local note
     if r.skip then
-        note = got > 0 and ("Vượt chặng! Từ trả lời đúng ôn lại sau 4 ngày, từ sai ôn ngày mai."
+        note = got > 0 and ("Vượt chặng! Từ bạn trả lời đúng sẽ ôn lại sau 4 ngày, từ trả lời sai thì ôn ngày mai."
                 .. (nxt and string.format(" Mở chặng %d: %s.", r.map + 1, nxt.topic.name) or ""))
             or string.format("Chưa vượt được (cần đúng %d/%d câu). Cứ học từng bài nhé!",
                 L.need(r.here, L.SKIP_PASS), r.here)

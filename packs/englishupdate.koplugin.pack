@@ -311,7 +311,7 @@ function EnglishUpdate:check()
         UIManager:close(busy)
         if not manifest and stale then return say("Game đã là bản mới nhất.", 3) end -- only older copies were found
         if not manifest then
-            return say("Chưa tải được bản mới. Kiểm tra Wi‑Fi rồi thử lại.\n\n(" .. tostring(err) .. ")")
+            return say("Chưa kiểm tra được bản mới. Hãy xem lại Wi‑Fi rồi thử lại.\n\n(" .. tostring(err) .. ")")
         end
         local todo, bytes = up:changes(manifest)
         if #todo == 0 then
