@@ -78,7 +78,7 @@ local BattleScreen = InputContainer:extend{
     covers_fullscreen = true,
     path = nil, -- plugin folder, for boss art
     -- One fixed layout for every question and every answer (sizes chosen so the longest content still fits; see test_ui.lua)
-    layout = { art = 265, opt_h = 78, opt_font = 20, expl = 20, recap = 100, answer_quip = false, header = false,
+    layout = { art = 265, opt_h = 78, opt_font = 20, expl = 20, recap = 300, answer_quip = false, header = false,
         map_pic = 100, victory = 230 },
 }
 
@@ -138,7 +138,7 @@ function BattleScreen:card(children, opts)
 end
 
 -- Paragraph whose *starred* part is bold (TextBoxWidget can't mix bold and regular), wrapped to the content width.
-function BattleScreen:rich(str, size, width)
+function BattleScreen:rich(str, size, width, color)
     width = width or self.inner_w
     local face = Font:getFace("cfont", size)
     local function measure(t, bold) return TextWidget:new{ text = t, face = face, bold = bold, padding = 0 }:getSize().w end
@@ -174,7 +174,7 @@ function BattleScreen:rich(str, size, width)
             if j > 1 then table.insert(hg, HorizontalSpan:new{ width = space }) end
             for _, p in ipairs(t.parts) do
                 table.insert(hg, TextWidget:new{ text = p[1], face = face, bold = p[2], padding = 0,
-                    forced_height = line_h, forced_baseline = base })
+                    forced_height = line_h, forced_baseline = base, fgcolor = color })
             end
         end
         table.insert(out, hg)
@@ -276,9 +276,9 @@ function BattleScreen:render(title, subtitle, back, children, bottom, refresh)
     if self.ready then
         UIManager:setDirty(self, refresh or "ui")
     end
-    if not self.gc_pending then -- old screens hold text bitmaps that Lua's GC doesn't count: collect once per scene change
-        self.gc_pending = true
-        UIManager:nextTick(function() self.gc_pending = false; collectgarbage(); collectgarbage() end)
+    if not self.gc_pending then -- old screens hold text bitmaps that Lua's GC doesn't count: collect them, but a second
+        self.gc_pending = true    -- later, once the new screen is drawn (a task run now would delay the repaint)
+        UIManager:scheduleIn(1, function() self.gc_pending = false; collectgarbage() end)
     end
     return free
 end
@@ -483,12 +483,16 @@ end
 
 -- Question recap with the right answer and the Vietnamese explanation (fixed sizes from self.layout).
 function BattleScreen:answerCard(cur, right, picked)
-    -- long reading passages are cut so the explanation and the button still fit on screen
+    -- the whole question (a passage longer than layout.recap is cut so the explanation and the button still fit), with
+    -- the right answer written into its blank in bold, so the sentence the explanation talks about reads whole
     local cut = self.layout.recap
-    local q = #cur.q > cut and cur.q:sub(1, cut - 10):gsub("[\128-\191]*$", ""):gsub("%s+%S*$", "") .. " …" or cur.q
+    local q = (#cur.q > cut and cur.q:sub(1, cut - 10):gsub("[\128-\191]*$", ""):gsub("%s+%S*$", "") .. " …" or cur.q):gsub("%*", "")
+    if cur.kind ~= "TÌM LỖI SAI" then -- there, _underscores_ mark the parts to choose from
+        q = q:gsub("__+", function() return "*" .. cur.options[right]:gsub("%*", "") .. "*" end, 1)
+    end
     local lines = {}
     if cut > 0 then
-        table.insert(lines, self:text(q, 16, { align = "left", color = Blitbuffer.COLOR_GRAY_5 }))
+        for line in (q .. "\n"):gmatch("(.-)\n") do table.insert(lines, self:rich(line, 16, nil, Blitbuffer.COLOR_GRAY_5)) end
         table.insert(lines, self:gap(8))
     end
     if picked and picked ~= right then

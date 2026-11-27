@@ -18,8 +18,9 @@ L.REVIEW_MIN, L.REVIEW_MAX = 5, 10    -- due reviews mixed into one lesson, keep
 L.REVIEW_SESSION = 20                 -- reviews in a review-only lesson (20 new words a day need many reviews to stick)
 L.REVIEW_DAY = 120                    -- part of the daily goal: due reviews, up to this many a day
 L.REVIEW_FIRST = 150                  -- this many due (more than a day's worth): review before anything new
-L.SKIP_PASS, L.SKIP_SIZE = 0.9, 25    -- a test to skip a chặng's lessons: its words not learned yet (up to 25), 90% to pass
-L.TEST_SIZE, L.TEST_PASS = 15, 0.8
+L.SKIP_PASS, L.SKIP_SIZE = 0.9, 30    -- a test to skip a chặng's lessons: all its words not learned yet (a chặng has 15-29), 90% to pass
+L.SKIP_MIN = 10                       -- ...only while at least this many are left (fewer: the lessons and the real test)
+L.TEST_OWN, L.TEST_PASS = 15, 0.8     -- a chặng's test: 10-15 of its words, plus older words
 L.XP = { learn = 5, right = 10, wrong = 2, guess = 0, goal = 30, test = 100, star = 50, combo = 5 } -- a wrong guess: no points, no penalty
 L.COMBO = 5                           -- every 5 right answers in a row: bonus points
 -- a day of the goal is about 1.500 points: Huyền thoại comes near the end of the journey
@@ -118,12 +119,20 @@ function L.totals(st)
 end
 
 ---- meanings ---------------------------------------------------------------------------------------------
--- The senses of a Vietnamese meaning ("rang; nướng lò" -> rang, nướng lò), without notes in brackets.
+-- The senses of a Vietnamese meaning ("rang; nướng lò" -> rang, nướng lò), without notes in brackets; a sense that
+-- starts with a word like "sự" or "người" also counts without it ("sự sống sót" and "người sống sót" share "sống sót").
+local LEAD = { "sự", "việc", "cái", "người", "được", "bị", "nỗi", "niềm", "cuộc", "điều", "những", "các" }
 local function senses(vi)
     local t = {}
-    for part in (vi .. ";"):gmatch("([^;,]+)[;,]") do
-        local s = part:gsub("%b()", ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-        if s ~= "" then t[s] = true end
+    for p in vi:gmatch("[^;,]+") do
+        local part = p:find("(", 1, true) and p:gsub("%b()", "") or p
+        local s = part:match("^%s*(.-)%s*$"):lower()
+        if s ~= "" then
+            t[s] = true
+            for _, f in ipairs(LEAD) do
+                if s:sub(1, #f + 1) == f .. " " then t[s:sub(#f + 2)] = true; break end
+            end
+        end
     end
     return t
 end
@@ -163,8 +172,9 @@ end
 local function syn_set(c)
     if not c._y then
         c._y = {}
-        for p in ((c.syn or "") .. ","):gmatch("([^,;]+)[,;]") do
-            local w = p:gsub("%b()", ""):gsub("%*", ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+        for p in (c.syn or ""):gmatch("[^,;]+") do
+            local part = p:find("[(*]") and p:gsub("%b()", ""):gsub("%*", "") or p
+            local w = part:match("^%s*(.-)%s*$"):lower()
             if w ~= "" then c._y[w] = true end
         end
     end
@@ -194,17 +204,36 @@ local function slice(t, i, j)
     return out
 end
 
--- Swap words between groups (lessons, or the parts of a theme) so that no group holds two that clash, where a swap
--- allows it; a swap partner of the same level first, so the groups keep their level.
-local function spread(groups, clash)
-    if #groups < 2 then return groups end
-    local near, all = {}, {} -- each word's clashing words, worked out once
-    for _, g in ipairs(groups) do for _, c in ipairs(g) do all[#all + 1] = c; near[c] = {} end end
-    for i = 1, #all do
-        for j = i + 1, #all do
-            if clash(all[i], all[j]) then near[all[i]][all[j]], near[all[j]][all[i]] = true, true end
-        end
+-- Swap words between groups (lessons, the halves of a topic, the parts of a theme) so that no group holds two that clash
+-- (L.close or L.lookalike), where a swap allows it; a swap partner of the same level first, so the groups keep their level.
+-- Each word's clashing words (L.close or L.lookalike) among `all`, found through shared keys instead of comparing every
+-- pair: a sense against the senses and their first words, a synonym against the headwords, the first 4 letters.
+local NONE = {}
+local function near_map(all)
+    local near, by_p, by_w, by_l = {}, {}, {}, {}
+    local function put(by, k, c) local t = by[k]; if not t then t = {}; by[k] = t end; t[#t + 1] = c end
+    local function link(a, b) if a ~= b then near[a][b], near[b][a] = true, true end end
+    for _, c in ipairs(all) do
+        near[c] = {}
+        for k in pairs(prefix_set(c)) do put(by_p, k, c) end
+        put(by_w, lower(c), c)
+        if #c.w >= 4 then put(by_l, lower(c):sub(1, 4), c) end
     end
+    for _, a in ipairs(all) do
+        for x in pairs(sense_set(a)) do for _, b in ipairs(by_p[x] or NONE) do link(a, b) end end
+        for y in pairs(syn_set(a)) do for _, b in ipairs(by_w[y] or NONE) do link(a, b) end end
+        local l4 = #a.w >= 4 and by_l[lower(a):sub(1, 4)]
+        if l4 and #l4 > 1 then for _, b in ipairs(l4) do if b ~= a and L.lookalike(a.w, b.w) then link(a, b) end end end
+    end
+    return near
+end
+L.near_map = near_map -- for the tests
+
+local function spread(groups)
+    if #groups < 2 then return groups end
+    local all = {}
+    for _, g in ipairs(groups) do for _, c in ipairs(g) do all[#all + 1] = c end end
+    local near = near_map(all)
     local function bad(g, c, but) -- c clashes with a word of g other than `but`
         if not next(near[c]) then return false end
         for _, x in ipairs(g) do
@@ -235,7 +264,6 @@ local function spread(groups, clash)
     end
     return groups
 end
-local function clash(x, c) return L.close(x, c) or L.lookalike(x.w, c.w) end
 
 -- easiest first, avoiding the places of the two chặng before and two "Từ thông dụng" in a row
 local function arrange(list)
@@ -304,8 +332,9 @@ function L.build(data, themes)
             local words = themed[tp]
             local cut = math.ceil(#words / 2)
             local base = d.id .. "." .. d.topics[tp].id -- pictures: hero/<key>.png, else the topic's, else the place's
+            local parts = spread({ slice(words, 1, cut), slice(words, cut + 1, #words) }) -- near-synonyms weeks apart
             for h = 1, 2 do
-                local part = h == 1 and slice(words, 1, cut) or slice(words, cut + 1, #words)
+                local part = parts[h]
                 if #part > 0 then
                     add(h, { id = base .. "." .. h, key = base .. (h == 2 and ".2" or ""), base = base,
                         dest = d, topic = d.topics[tp], half = h, words = part })
@@ -338,7 +367,7 @@ function L.build(data, themes)
         local dest = { id = "theme." .. th.id, name = th.name, words = th.words }
         local parts = {}
         for j = 1, k do parts[j] = slice(th.words, math.floor((j - 1) * #th.words / k) + 1, math.floor(j * #th.words / k)) end
-        spread(parts, clash) -- near-synonyms of a theme (outstanding, remarkable...) on different days
+        spread(parts) -- near-synonyms of a theme (outstanding, remarkable...) on different days
         for j = 1, k do
             local topic = { id = th.id, name = k > 1 and (th.name .. " " .. j) or th.name,
                 name_up = k > 1 and (th.name_up .. " " .. j) or th.name_up }
@@ -397,7 +426,7 @@ function L.lessons(m)
         for _ = 1, math.floor(n / k) + (j <= n % k and 1 or 0) do ls[#ls + 1] = m.words[i]; i = i + 1 end
         out[j] = ls
     end
-    m.lessons = spread(out, clash)
+    m.lessons = spread(out)
     return out
 end
 
@@ -520,6 +549,14 @@ function L.review_kind(box, rng, last)
     return kinds[rng(#kinds)]
 end
 
+-- A review that asks for the English word (fill the blank, Vietnamese → English) is "think first" one time in three in
+-- box 2 and two times in three from box 3 on: the prompt alone, its options only after a tap, so the word is recalled
+-- before it can be recognised (and only such an answer can move a word two boxes, see L.answer).
+function L.think(box, kind, rng)
+    if box < 2 or not (kind == "cloze" or kind == "cloze2" or kind == "vi2en") then return false end
+    return (rng or math.random)(3) <= (box >= 3 and 2 or 1)
+end
+
 -- A missed word is asked again in another sentence than the one it was missed in.
 function L.other_kind(kind)
     return (kind == "cloze" or kind == "cloze_vi") and "vi2en" or "cloze"
@@ -540,12 +577,16 @@ function L.due(st, today)
     return list
 end
 
--- Reviews still part of today's goal: the words due today (older overdue ones come as extra reviews), up to
--- L.REVIEW_DAY a day. ndue (all due words) is a cap.
+-- Reviews still part of today's goal: the words due at the day's first look (overdue ones too), up to L.REVIEW_DAY,
+-- fixed for the day so the goal line's "ôn x/y" keeps its y. ndue (the words due now) is a cap.
 function L.reviews_left(st, today, ndue)
-    local n = 0
-    for _, s in pairs(st.words) do if s.d == today then n = n + 1 end end
-    return math.min(n, ndue, math.max(0, L.REVIEW_DAY - today_rec(st, today).reviewed))
+    local t = today_rec(st, today)
+    if not t.rgoal then
+        local n = 0
+        for _, s in pairs(st.words) do if s.d <= today then n = n + 1 end end
+        t.rgoal = math.min(t.reviewed + n, L.REVIEW_DAY)
+    end
+    return math.max(0, math.min(t.rgoal - t.reviewed, ndue))
 end
 
 -- Reviews for the next lesson: today's due words spread over the lessons still needed for the day's goal, at most
@@ -559,7 +600,7 @@ end
 -- The steps of lesson k of chặng m: { type = "new" | "q" | "match", w, kind, words, practice }.
 -- Each new word is asked first; it is practised (fill the blank) two new words later, the last two after the matching,
 -- so every practice needs a little remembering; reviews come between. Mistakes are added at the end while playing.
-function L.lesson_plan(st, m, k, today, rng)
+function L.lesson_plan(st, m, k, today, rng, idx)
     rng = rng or math.random
     local words = L.lessons(m)[k]
     local new, mine, match = {}, {}, {}
@@ -578,15 +619,24 @@ function L.lesson_plan(st, m, k, today, rng)
     local due = L.due(st, today)
     local want = L.review_count(st, today, #due)
     local reviews = {}
+    local function near_new(w) -- a due word easy to mix up with a new word of the lesson waits for the next block
+        local e = idx and idx[w]
+        if e then for _, c in ipairs(new) do if L.close(e.card, c) then return true end end end
+        return false
+    end
     for _, w in ipairs(due) do
         if #reviews >= want then break end
-        if not mine[w] then reviews[#reviews + 1] = w end
+        if not mine[w] and not near_new(w) then reviews[#reviews + 1] = w end
     end
     local steps, r = {}, 0
     local function review()
         r = r + 1
         local w = reviews[r]
-        if w then table.insert(steps, { type = "q", w = w, kind = L.review_kind(st.words[w].b, rng, st.words[w].k) }) end
+        if w then
+            local s = st.words[w]
+            local kind = L.review_kind(s.b, rng, s.k)
+            table.insert(steps, { type = "q", w = w, kind = kind, think = L.think(s.b, kind, rng) })
+        end
     end
     local function practise(c) table.insert(steps, { type = "q", w = c.w, kind = "cloze", practice = true }) end
     for i, c in ipairs(new) do
@@ -611,7 +661,9 @@ function L.review_plan(st, today, rng)
     local n = L.REVIEW_SESSION -- past the day's goal too: overdue words can always be reviewed
     for _, w in ipairs(L.due(st, today)) do
         if #steps >= n then break end
-        table.insert(steps, { type = "q", w = w, kind = L.review_kind(st.words[w].b, rng, st.words[w].k) })
+        local s = st.words[w]
+        local kind = L.review_kind(s.b, rng, s.k)
+        table.insert(steps, { type = "q", w = w, kind = kind, think = L.think(s.b, kind, rng) })
     end
     return steps
 end
@@ -664,9 +716,11 @@ function L.score(st, correct)
     st.xp = st.xp + (correct and L.XP.right or L.XP.wrong)
 end
 
--- Record an answer. A right answer moves a due word up a box; one that isn't due yet (learned today, asked again in a
--- test) keeps its schedule. A wrong answer moves the word down two boxes, due tomorrow.
-function L.answer(st, w, correct, today, kind)
+-- Record an answer. A right answer moves a due word up a box (one that isn't due yet, learned today or asked again in a
+-- test, keeps its schedule): two boxes, up to box 4, when it was overdue by its whole wait and recalled before seeing the
+-- options (think: a "think first" question); none for the first right answer after a miss, which waits its box's
+-- interval again. A wrong answer moves the word down two boxes, due tomorrow.
+function L.answer(st, w, correct, today, kind, think)
     local s = st.words[w]
     L.score(st, correct)
     if not s then return end
@@ -677,15 +731,20 @@ function L.answer(st, w, correct, today, kind)
         t.reviewed = t.reviewed + 1
     end
     if correct then
-        if s.d <= today then -- remembered after waiting twice its interval (from box 2 on): stronger than its box says
-            local jump = s.b >= 2 and today - s.d >= L.INTERVALS[s.b]
-            s.b = math.min(s.b + (jump and 2 or 1), #L.INTERVALS)
+        if s.d <= today then
+            if s.lapse then -- just relearned after a miss: the same box once more before moving on
+                s.lapse = nil
+            else
+                local jump = think and s.b >= 2 and today - s.d >= L.INTERVALS[s.b]
+                s.b = math.min(jump and math.max(s.b + 1, math.min(s.b + 2, 4)) or s.b + 1, #L.INTERVALS)
+            end
             s.d = today + L.INTERVALS[s.b]
         end
     else -- forgotten: asked again tomorrow, two boxes down (a word known for months needn't start from scratch)
         s.x = s.x + 1
         s.b = math.max(1, s.b - 2)
         s.d = today + 1
+        s.lapse = true
     end
 end
 
@@ -698,7 +757,7 @@ function L.recall(st, w, remembered, today)
     s.n, s.k, s.l = s.n + 1, "recall", today
     if s.d <= today then
         today_rec(st, today).reviewed = today_rec(st, today).reviewed + 1
-        s.b = math.max(s.b, math.min(s.b + 1, 4))
+        if s.lapse then s.lapse = nil else s.b = math.max(s.b, math.min(s.b + 1, 4)) end
         s.d = today + L.INTERVALS[s.b]
     end
 end
@@ -715,10 +774,13 @@ function L.finish_day(st, today, nothing_left, ndue)
 end
 
 ---- tests ------------------------------------------------------------------------------------------------
-function L.test_size(m) return math.min(L.TEST_SIZE, math.max(10, math.floor(#m.words * 0.6 + 0.5))) end
+-- A chặng's test asks most of its words (at least 10, at most 15; the most missed first) and older words on top, 30% as
+-- many as its own; only its own words count for passing.
+function L.test_own(m) return math.min(#m.words, L.TEST_OWN, math.max(10, math.ceil(#m.words * 0.6))) end
+function L.test_size(m) local own = L.test_own(m); return own + math.floor(own * 0.3 + 0.5) end
 
--- About 70% words of the chặng (the ones missed most first) and 30% older words the learner is weakest at, so a test
--- also checks what was learned days ago; fill-the-blank, meaning and English-for-the-meaning in turn.
+-- The chặng's words (L.test_own, the ones missed most first) and older words the learner is weakest at (30% as many),
+-- so a test also checks what was learned days ago; fill-the-blank, meaning and English-for-the-meaning in turn.
 -- idx: headword -> { card, dest } for the older words. skip: a test to skip the chặng asks only its words not learned
 -- yet (L.skip_size of them).
 function L.skip_size(st, m)
@@ -726,10 +788,21 @@ function L.skip_size(st, m)
     for _, c in ipairs(m.words) do if not st.words[c.w] then n = n + 1 end end
     return math.min(n, L.SKIP_SIZE)
 end
+function L.can_skip(st, m) return L.skip_size(st, m) >= L.SKIP_MIN end
+
+-- How many questions the chặng's test will ask: its own words, and older words on top (as L.test_questions picks them).
+function L.test_counts(st, m, idx, today)
+    local own, here, older = L.test_own(m), {}, 0
+    for _, c in ipairs(m.words) do here[c.w] = true end
+    for w, s in pairs(st.words) do
+        if idx[w] and not here[w] and not (today and s.l == today) then older = older + 1 end
+    end
+    return own, math.min(older, math.floor(own * 0.3 + 0.5))
+end
 
 function L.test_questions(st, m, all, rng, idx, today, skip)
     rng = rng or math.random
-    local size = skip and L.skip_size(st, m) or L.test_size(m)
+    local own = skip and L.skip_size(st, m) or L.test_own(m)
     local mine, older = {}, {}
     local here = {}
     for _, c in ipairs(m.words) do
@@ -746,13 +819,18 @@ function L.test_questions(st, m, all, rng, idx, today, skip)
     end
     table.sort(mine, function(a, b) return a.key > b.key end)
     table.sort(older, function(a, b) return a.key > b.key end)
-    local n_old = skip and 0 or math.min(#older, math.floor(size * 0.3))
+    local n_old = skip and 0 or math.min(#older, math.floor(own * 0.3 + 0.5))
     local pick = {}
-    for i = 1, math.min(size - n_old, #mine) do pick[#pick + 1] = mine[i] end
+    for i = 1, math.min(own, #mine) do pick[#pick + 1] = mine[i] end
     for i = 1, n_old do pick[#pick + 1] = older[i] end
     local qs = {}
     for i, x in ipairs(pick) do
-        table.insert(qs, L.question(x.c, KINDS[(i % #KINDS) + 1], x.dest, all, rng))
+        local s = st.words[x.c.w]
+        local kind = KINDS[(i % #KINDS) + 1]
+        if s and kind == s.k then kind = KINDS[((i + 1) % #KINDS) + 1] end -- not the way it was last asked
+        local q = L.question(x.c, kind, x.dest, all, rng)
+        q.think = s and L.think(s.b, q.kind, rng) or nil
+        table.insert(qs, q)
     end
     shuffle(qs, rng)
     return qs
