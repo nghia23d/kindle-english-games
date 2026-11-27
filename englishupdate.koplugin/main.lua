@@ -1,0 +1,78 @@
+--[[--
+Cập nhật game tiếng Anh: updates English Boss, Hành Trình Từ Vựng and itself over Wi-Fi from GitHub.
+Only files whose md5 differs from the installed manifest are downloaded, each one is checked (size + md5) in a
+staging folder, and nothing is replaced unless every file arrived. See englishupdate_core.lua.
+@module koplugin.EnglishUpdate
+--]]--
+
+local ConfirmBox = require("ui/widget/confirmbox")
+local InfoMessage = require("ui/widget/infomessage")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local Updater = require("englishupdate_core")
+
+local EnglishUpdate = WidgetContainer:extend{
+    name = "englishupdate",
+    is_doc_only = false,
+}
+
+function EnglishUpdate:init()
+    self.ui.menu:registerToMainMenu(self)
+end
+
+function EnglishUpdate:addToMainMenu(menu_items)
+    menu_items.englishupdate = {
+        text = "Cập nhật game tiếng Anh",
+        sorting_hint = "tools",
+        callback = function() self:check() end,
+    }
+end
+
+local function say(text, timeout) UIManager:show(InfoMessage:new{ text = text, timeout = timeout }) end
+
+function EnglishUpdate:updater()
+    local plugins = self.path:match("^(.*)/[^/]+$") -- the folder holding the plugins
+    return Updater:new{ dir = self.path, plugins = plugins }
+end
+
+function EnglishUpdate:check()
+    local NetworkMgr = require("ui/network/manager")
+    NetworkMgr:runWhenConnected(function()
+        local up = self:updater()
+        local busy = InfoMessage:new{ text = "Đang kiểm tra bản mới…" }
+        UIManager:show(busy)
+        UIManager:forceRePaint()
+        local manifest, err = up:fetchManifest()
+        UIManager:close(busy)
+        if not manifest then
+            return say("Chưa tải được bản mới. Kiểm tra Wi‑Fi rồi thử lại.\n\n(" .. tostring(err) .. ")")
+        end
+        local todo, bytes = up:changes(manifest)
+        if #todo == 0 then
+            up:saveInstalled(manifest)
+            return say("Game đã là bản mới nhất (" .. tostring(manifest.version) .. ").", 3)
+        end
+        local size = bytes < 1048576 and string.format("%d KB", math.ceil(bytes / 1024)) -- small fixes showed "0.0 MB"
+            or string.format("%.1f MB", bytes / 1048576)
+        UIManager:show(ConfirmBox:new{
+            text = string.format("Có bản mới %s:\n%s\n\nTải %d tệp (%s)?", tostring(manifest.version),
+                tostring(manifest.notes or ""), #todo, size),
+            ok_text = "Cập nhật",
+            ok_callback = function() self:install(up, manifest, todo) end,
+        })
+    end)
+end
+
+function EnglishUpdate:install(up, manifest, todo)
+    local busy = InfoMessage:new{ text = "Đang tải bản cập nhật…" }
+    UIManager:show(busy)
+    UIManager:forceRePaint()
+    local ok, err = up:apply(manifest, todo)
+    UIManager:close(busy)
+    if not ok then
+        return say("Cập nhật chưa thành công, game vẫn giữ bản cũ.\n\n" .. tostring(err))
+    end
+    UIManager:askForRestart("Đã cập nhật xong! Khởi động lại KOReader để dùng bản mới.")
+end
+
+return EnglishUpdate
