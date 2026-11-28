@@ -175,8 +175,8 @@ function Journey:readExplain(n)
     if q.evidence and q.evidence ~= "" then
         table.insert(body, self:gap(10))
         table.insert(body, FrameContainer:new{ bordersize = 0, radius = px(10), padding = px(10), background = Blitbuffer.COLOR_GRAY_E,
-            C.vgroup({ self:text("Dẫn chứng trong bài", 13, { bold = true, color = GRAY, width = self.inner_w - 2 * px(10) }), self:gap(2),
-                self:text("“" .. q.evidence .. "”", 17, { width = self.inner_w - 2 * px(10), serif = true }) }) })
+            C.vgroup({ self:text("Dẫn chứng trong bài", 13, { bold = true, color = GRAY, width = self.inner_w - 2 * px(10), bg = Blitbuffer.COLOR_GRAY_E }), self:gap(2),
+                self:text("“" .. q.evidence .. "”", 17, { width = self.inner_w - 2 * px(10), serif = true, bg = Blitbuffer.COLOR_GRAY_E }) }) })
     end
     local why = (q.explain or ""):gsub("\nDẫn chứng:[^\n]*", "")
     table.insert(body, self:gap(12))

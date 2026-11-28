@@ -486,7 +486,8 @@ function Journey:showMatch(step)
         local iw, ih = cw - 2 * (pad + border), th - 2 * (pad + border)
         local label = TextBoxWidget:new{ text = side == "L" and w or self.idx[w].card.vi, width = iw, alignment = "center",
             face = side == "L" and C.serif(21, true) or Font:getFace("cfont", 18),
-            fgcolor = picked and Blitbuffer.COLOR_WHITE or (done and not mt.complete and GRAY or nil) }
+            fgcolor = picked and Blitbuffer.COLOR_WHITE or (done and not mt.complete and GRAY or nil),
+            bgcolor = picked and Blitbuffer.COLOR_BLACK or (done and Blitbuffer.COLOR_GRAY_E or nil) } -- the tile's own fill
         local f = FrameContainer:new{ width = cw, height = th, bordersize = border, color = EDGE, radius = px(12), padding = pad,
             background = picked and Blitbuffer.COLOR_BLACK or (done and Blitbuffer.COLOR_GRAY_E or Blitbuffer.COLOR_WHITE),
             CenterContainer:new{ dimen = Geom:new{ w = iw, h = ih }, label } }

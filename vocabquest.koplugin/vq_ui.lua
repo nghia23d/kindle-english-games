@@ -44,6 +44,7 @@ function Journey:text(str, size, opts)
     return TextBoxWidget:new{
         text = str, width = opts.width or self.inner_w, face = opts.serif and serif(size, opts.bold) or Font:getFace("cfont", size),
         bold = not opts.serif and opts.bold, alignment = opts.align or "left", fgcolor = opts.color,
+        bgcolor = opts.bg, -- a text box paints its own background (white): on a filled frame, pass the fill
     }
 end
 

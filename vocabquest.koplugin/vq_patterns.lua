@@ -333,7 +333,7 @@ function Journey:buildQuestion(step)
         self:gap(12),
         FrameContainer:new{ bordersize = 0, radius = px(10), padding = px(12), background = Blitbuffer.COLOR_GRAY_E,
             self:text(#built > 0 and table.concat(built, " ") or "Chạm các cụm bên dưới theo đúng thứ tự…", 21,
-                { width = w, color = #built == 0 and GRAY or nil, serif = #built > 0 }) },
+                { width = w, color = #built == 0 and GRAY or nil, serif = #built > 0, bg = Blitbuffer.COLOR_GRAY_E }) },
     }
     local rows = {}
     for _, k in ipairs(step.order) do
