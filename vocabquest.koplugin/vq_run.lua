@@ -21,6 +21,7 @@ local POS_UP = C.POS_UP
 local KIND = C.KIND
 local HALF = C.HALF
 local GRAY = C.GRAY
+local EDGE = C.EDGE
 local px = C.px
 local thousands = C.thousands
 local stars = C.stars
@@ -75,7 +76,7 @@ function Journey:startTest(i, skip)
     self:begin("test", i, steps, nil, skip, { own = own, hearts_max = hearts, big = big })
     if big and not self.st.tip_big then -- said once
         self.st.tip_big = true
-        UIManager:show(InfoMessage:new{ text = string.format("BOSS LỚN (mỗi %d chặng): hỏi lại cả từ cũ của các chặng trước. "
+        UIManager:show(InfoMessage:new{ text = string.format("Boss lớn (mỗi %d chặng): hỏi lại cả từ cũ của các chặng trước. "
             .. "Câu nào sai cũng mất tim. Bạn có %d tim.", L.BIG_EVERY, hearts) })
     end
     if not self.st.tip_boss then -- said once
@@ -148,10 +149,10 @@ function Journey:nextStep()
     if step.type == "match" then return self:showMatch(step) end
     local e = step.q and { card = step.q.card, dest = self.idx[step.q.card.w].dest } or self.idx[step.w]
     if not e then return self:nextStep() end -- word removed by an update
-    if step.type == "card" then return self:showCard(e.card, { verdict = "TỪ SAI KHI ĐÁNH BOSS", ex_label = "VÍ DỤ" }) end
+    if step.type == "card" then return self:showCard(e.card, { verdict = "Từ sai khi đánh boss", ex_label = "Ví dụ" }) end
     local q = step.q or L.question(e.card, step.type == "new" and "new" or step.kind, e.dest, self.all)
     q.think = step.think
-    if step.confirm then q.label = "XÁC NHẬN TỪ ĐÃ BIẾT  ·  " .. KIND[q.kind] end
+    if step.confirm then q.label = "Xác nhận từ đã biết  ·  " .. KIND[q.kind] end
     if q.kind == "recall" then return self:showRecall(q) end
     self:showQuestion(q)
 end
@@ -170,7 +171,7 @@ function Journey:graded(right, c)
     local bonus = r.combo % L.COMBO == 0
     if bonus then self.st.xp = self.st.xp + L.XP.combo end
     local hit = r.kind == "test" and c and self.idx[c.w] and (r.big or self.idx[c.w].map == r.map) -- a blow to the boss
-    local head = hit and "✓ BOSS −1" or (r.combo >= 3 and string.format("✓ %d CÂU ĐÚNG LIỀN", r.combo) or "✓ ĐÚNG")
+    local head = hit and "✓ Boss −1" or (r.combo >= 3 and string.format("✓ %d câu đúng liền", r.combo) or "✓ Đúng")
     if not hit then head = head .. string.format("  +%d", L.XP.right + (bonus and L.XP.combo or 0)) end -- a hit: room for the meaning
     r.flash = { c and string.format("%s  ·  %s = %s", head, c.w, c.vi) or head,
         c and string.format("%s  ·  %s = %s", head, c.w, (c.vi:match("^[^;,]+") or c.vi):gsub("%s+$", "")) or head, head }
@@ -188,7 +189,7 @@ end
 function Journey:questionScreen(q, body, bottom)
     local r = self.run
     local m = self.maps[self.idx[q.card.w].map]
-    local h = math.floor((self.card_w - 2 * Size.border.thick) * self.layout.pic)
+    local h = math.floor((self.card_w - 2 * Size.border.thin) * self.layout.pic)
     local flash, last = r.flash, r.last_q
     r.flash, r.last_q = nil, nil
     local tap = flash and last and function() -- the sentence just answered right, in full and translated (note_tap: tests)
@@ -199,11 +200,12 @@ function Journey:questionScreen(q, body, bottom)
     self.note_tap = tap
     if tap and not self.st.tip_note then -- said once: the "›" note opens the sentence and its translation
         self.st.tip_note = true
-        UIManager:show(InfoMessage:new{ text = "Mẹo: trả lời đúng thì chạm dòng ✓ … › trên tranh để xem lại câu vừa làm và bản dịch.", timeout = 4 })
+        UIManager:show(InfoMessage:new{ text = "Mẹo: trả lời đúng thì chạm dòng ✓ … › để xem lại câu vừa làm và bản dịch.", timeout = 4 })
     end
+    if flash then table.insert(body, 1, self:gap(8)); table.insert(body, 1, self:note(flash, tap)) end
     self:render(self:runTitle(), nil, function() self:quitRun() end, {
         self:progress(),
-        self:card({ self:picture(m, h, r.kind ~= "test" and m.topic.name_up or nil, nil, nil, flash, tap,
+        self:card({ self:picture(m, h, nil, nil, nil, nil, nil,
             r.kind == "test" and r.hearts_max and self:bossHud(r.own - r.here_right, r.own, hearts(r), r.hearts_max)) }, { pad = 0 }),
         self:card(body),
     }, bottom, self:maybeFlash())
@@ -212,9 +214,9 @@ end
 
 -- "Think first": the question without its options, so the word is recalled before it can be recognised; one tap shows
 -- the options.
-local THINK = { vi2en = "NGHĨ RA TỪ TIẾNG ANH, RỒI XEM CÁC LỰA CHỌN", cloze = "NGHĨ RA TỪ CẦN ĐIỀN, RỒI XEM CÁC LỰA CHỌN",
-    cloze2 = "NGHĨ RA TỪ CẦN ĐIỀN, RỒI XEM CÁC LỰA CHỌN", meaning = "NGHĨ RA NGHĨA TỪ IN ĐẬM, RỒI XEM CÁC LỰA CHỌN",
-    meaning1 = "NGHĨ RA NGHĨA TỪ IN ĐẬM, RỒI XEM CÁC LỰA CHỌN" }
+local THINK = { vi2en = "Nghĩ ra từ tiếng Anh, rồi xem các lựa chọn", cloze = "Nghĩ ra từ cần điền, rồi xem các lựa chọn",
+    cloze2 = "Nghĩ ra từ cần điền, rồi xem các lựa chọn", meaning = "Nghĩ ra nghĩa từ in đậm, rồi xem các lựa chọn",
+    meaning1 = "Nghĩ ra nghĩa từ in đậm, rồi xem các lựa chọn" }
 
 -- One question: the sentence and four answers in 2 x 2 (a "think first" question: the options after a tap).
 function Journey:showQuestion(q)
@@ -223,12 +225,12 @@ function Journey:showQuestion(q)
     local fsizes = answer_fonts(self, labels, 20, 18)
     local rows = {}
     for n in ipairs(q.options) do -- always 2 x 2, one font size for all four
-        rows[n] = { text = labels[n], align = "left", font_size = fsizes[n], callback = self:unlocked(function() self:onAnswer(q, n) end) }
+        rows[n] = { text = labels[n], align = "left", font_size = fsizes[n], font_bold = false, callback = self:unlocked(function() self:onAnswer(q, n) end) }
     end
     local hidden = q.think and not q.revealed and THINK[q.kind]
     local body = {
-        self:text((self.run and self.run.kind == "test" and not self.run.big and self.idx[q.card.w].map ~= self.run.map and "ÔN TỪ CŨ · KHÔNG MẤT TIM  ·  " or "")
-            .. (hidden and (q.label and ("XÁC NHẬN TỪ ĐÃ BIẾT  ·  " .. hidden) or hidden) or q.label or KIND[q.kind]), 15,
+        self:text((self.run and self.run.kind == "test" and not self.run.big and self.idx[q.card.w].map ~= self.run.map and "Ôn từ cũ · không mất tim  ·  " or "")
+            .. (hidden and (q.label and ("Xác nhận từ đã biết  ·  " .. hidden) or hidden) or q.label or KIND[q.kind]), 15,
             { bold = true, color = GRAY }),
         self:gap(6),
     }
@@ -238,13 +240,13 @@ function Journey:showQuestion(q)
         table.insert(body, self:gap(8))
         table.insert(body, self:text(q.card.ex2_vi, 19, { color = GRAY }))
     else
-        table.insert(body, self:rich(q.text, 30))
+        table.insert(body, self:rich(q.text, 30, nil, { serif = true }))
     end
     if q.hint then
         table.insert(body, self:gap(10))
         table.insert(body, self:text(q.hint, 19, { color = GRAY }))
     end
-    self:questionScreen(q, body, hidden and self:buttons({ { text = "XEM CÁC LỰA CHỌN  ▶", font_size = 23,
+    self:questionScreen(q, body, hidden and self:buttons({ { text = "Xem các lựa chọn  ›", font_size = 23,
         callback = self:unlocked(function() q.revealed = true; self:showQuestion(q) end) } }, 1, 78) or self:buttons(rows, 2, 78))
 end
 
@@ -252,9 +254,9 @@ end
 function Journey:showRecall(q, shown)
     local c = q.card
     local body = {
-        self:text(shown and "NGHĨA CỦA TỪ IN ĐẬM" or "BẠN CÒN NHỚ NGHĨA TỪ IN ĐẬM?", 15, { bold = true, color = GRAY }),
+        self:text(shown and "Nghĩa của từ in đậm" or "Bạn còn nhớ nghĩa từ in đậm?", 15, { bold = true, color = GRAY }),
         self:gap(6),
-        self:rich(q.text, 26),
+        self:rich(q.text, 26, nil, { serif = true }),
     }
     if shown then
         table.insert(body, self:gap(10))
@@ -262,9 +264,9 @@ function Journey:showRecall(q, shown)
         table.insert(body, self:text(c.ex2_vi, 17, { color = GRAY }))
     end
     local bottom = shown and self:buttons({
-        { text = "CHƯA NHỚ", font_size = 22, callback = self:unlocked(function() self:onRecall(q, false) end) },
-        { text = "NHỚ RỒI  ✓", font_size = 22, callback = self:unlocked(function() self:onRecall(q, true) end) },
-    }, 2, 78) or self:buttons({ { text = "XEM NGHĨA  ▶", font_size = 23, callback = self:unlocked(function() self:showRecall(q, true) end) } }, 1, 78)
+        { text = "Chưa nhớ", font_size = 22, callback = self:unlocked(function() self:onRecall(q, false) end) },
+        { text = "Nhớ rồi  ✓", font_size = 22, callback = self:unlocked(function() self:onRecall(q, true) end) },
+    }, 2, 78) or self:buttons({ { text = "Xem nghĩa  ›", font_size = 23, callback = self:unlocked(function() self:showRecall(q, true) end) } }, 1, 78)
     self:questionScreen(q, body, bottom)
 end
 
@@ -292,7 +294,7 @@ function Journey:onAnswer(q, choice)
         if L.learn(st, q.card.w, today) then r.learned = r.learned + 1 end
         self:saveSoon()
         return self:showCard(q.card, {
-            verdict = right and string.format("ĐÚNG RỒI!  +%d", L.XP.right) or "TỪ MỚI  ·  GHI NHỚ NHÉ",
+            verdict = right and string.format("✓  Đúng rồi!  +%d", L.XP.right) or "Từ mới  ·  ghi nhớ nhé",
             sub = not right and ("Bạn đoán: " .. q.options[choice]) or nil, known = right,
         })
     end
@@ -329,14 +331,14 @@ function Journey:knowWord(c)
         if r.steps[j].practice and r.steps[j].w == c.w then table.remove(r.steps, j) end
     end
     table.insert(r.steps, { type = "q", w = c.w, kind = "cloze2", think = true, confirm = true })
-    r.flash = { "✓ ĐÃ BIẾT  ·  XÁC NHẬN 1 CÂU CUỐI BÀI" } -- on the next question's picture: the tap visibly did something
+    r.flash = { "✓ Đã biết  ·  xác nhận 1 câu cuối bài" } -- on the next question's picture: the tap visibly did something
     self:nextStep()
 end
 
 
 -- Largest bold size (from `size` down to `min`) at which `str` fits on one line of the content width.
 function Journey:oneLine(str, size, min)
-    while size > min and TextWidget:new{ text = str, face = Font:getFace("cfont", size), bold = true }:getSize().w > self.inner_w do
+    while size > min and TextWidget:new{ text = str, face = C.serif(size, true) }:getSize().w > self.inner_w do -- the word, in serif bold
         size = size - 1
     end
     return size
@@ -353,33 +355,33 @@ function Journey:showCard(c, o)
         self.run.flash = nil
         table.insert(children, self:progress())
     end
-    if o.verdict then
-        local v = { self:text(o.verdict, 24, { bold = true, align = "center" }) }
-        if o.sub then table.insert(v, self:text(o.sub, 18, { align = "center" })) end
-        table.insert(children, self:card(v, { invert = true, pad = px(10) }))
+    local word = {}
+    if o.verdict then -- the answer's verdict on top of the word's card
+        word = { self:verdict(o.verdict, o.sub), self:gap(10), self:rule(), self:gap(10) }
     end
-    table.insert(children, self:card({
-        self:text(string.format("%s  ·  %s%s", c.lv or "", POS_UP[c.pos] or "", m and ("  ·  " .. m.topic.name_up) or ""),
-            15, { bold = true, color = GRAY }),
+    for _, x in ipairs({
+        self:text(string.format("%s  ·  %s%s", c.lv or "", POS_VI[c.pos] or c.pos or "", m and ("  ·  " .. m.topic.name) or ""),
+            15, { color = GRAY }),
         self:gap(2),
-        self:text(c.w, self:oneLine(c.w, Y.word, 26), { bold = true }),
+        self:text(c.w, self:oneLine(c.w, Y.word, 26), { bold = true, serif = true }),
         self:text(c.ipa or "", 19, { color = GRAY }),
         self:gap(4),
         self:text(c.vi, Y.vi, { bold = true }),
-    }))
+    }) do table.insert(word, x) end
+    table.insert(children, self:card(word))
     local ex = {
-        self:text(o.ex_label or (o.notebook and "VÍ DỤ" or "TRONG CÂU VỪA RỒI"), 15, { bold = true, color = GRAY }),
+        self:text(o.ex_label or (o.notebook and "Ví dụ" or "Trong câu vừa rồi"), 14, { bold = true, color = GRAY }),
         self:gap(4),
-        self:rich(c.ex, Y.ex),
+        self:rich(c.ex, Y.ex, nil, { serif = true }),
         self:gap(2),
         self:text(c.ex_vi, Y.ex_vi, { color = GRAY }),
     }
     if o.notebook then
-        for _, x in ipairs({ self:gap(12), self:rich(c.ex2, Y.ex), self:gap(2), self:text(c.ex2_vi, Y.ex_vi, { color = GRAY }) }) do
+        for _, x in ipairs({ self:gap(12), self:rich(c.ex2, Y.ex, nil, { serif = true }), self:gap(2), self:text(c.ex2_vi, Y.ex_vi, { color = GRAY }) }) do
             table.insert(ex, x)
         end
     end
-    table.insert(children, self:card(ex, { thin = true }))
+    table.insert(children, self:card(ex))
     local more = {}
     local notes = { { "Hay đi với:", c.col }, { "Đồng nghĩa:", c.syn }, { "Mẹo:", c.tip } }
     for _, f in ipairs(notes) do
@@ -388,17 +390,17 @@ function Journey:showCard(c, o)
             table.insert(more, self:rich("*" .. f[1] .. "* " .. f[2]:gsub("%*", ""), Y.note)) -- label in bold
         end
     end
-    if #more > 0 then table.insert(children, self:card(more, { thin = true })) end
+    if #more > 0 then table.insert(children, self:card(more)) end
     if o.notebook then
         local back = function() self:showNotebook(o.notebook.page, o.notebook.tab) end
         return self:render("Sổ tay", nil, back, children,
-            self:buttons({ { text = "◀  QUAY LẠI SỔ TAY", font_size = 23, callback = back } }, 1, 72))
+            self:buttons({ { text = "‹  Quay lại sổ tay", font_size = 20, callback = back } }, 1, 62))
     end
-    local row = { { text = "TIẾP TỤC  ▶", font_size = 23, callback = self:unlocked(function() self:nextStep() end) } }
+    local row = { { text = "Tiếp tục  ›", font_size = 21, primary = true, callback = self:unlocked(function() self:nextStep() end) } }
     if o.known then
-        table.insert(row, 1, { text = "ĐÃ BIẾT TỪ NÀY", font_size = 21, callback = self:unlocked(function() self:knowWord(c) end) })
+        table.insert(row, 1, { text = "Đã biết từ này", font_size = 19, callback = self:unlocked(function() self:knowWord(c) end) })
     end
-    self:render(self:runTitle(), nil, function() self:quitRun() end, children, self:buttons(row, #row, 72), self:maybeFlash())
+    self:render(self:runTitle(), nil, function() self:quitRun() end, children, self:buttons(row, #row, 64), self:maybeFlash())
     self:lockTaps()
 end
 
@@ -408,39 +410,51 @@ function Journey:showFeedback(q, choice)
     local sentence, sentence_vi = filled(q)
     local other, other_vi = c.ex2, c.ex2_vi -- a second sentence with the word
     if sentence == c.ex2 then other, other_vi = c.ex, c.ex_vi end
-    local picked = q.options[choice]
-    local mixed = self.idx[picked] -- picked another word of the game: say what it means (or which word a picked
-    if mixed then picked = picked .. " (" .. mixed.card.vi .. ")" -- meaning belongs to), so the two don't blur
-    elseif q.src and q.src[picked] then picked = picked .. " (= " .. q.src[picked] .. ")" end
     local s = self.st.words[c.w]
     local often = s and s.x >= 3 and string.format("Bạn đã sai từ này %d lần: nó nằm trong Sổ tay › Hay quên.", s.x)
-    self:render(self:runTitle(), nil, function() self:quitRun() end, {
-        self:progress(),
-        self:card({
-            self:text("CHƯA ĐÚNG", 26, { bold = true, align = "center" }),
-            self:text("Bạn chọn: " .. picked .. "   ·   Đáp án: " .. q.options[q.answer], 18, { align = "center" }),
-            often and self:text(often, 16, { align = "center" }) or nil,
-        }, { invert = true, pad = px(10) }),
-        self:card({
-            self:text(c.w, 34, { bold = true }),
-            self:text((c.ipa or "") .. "   ·   " .. (POS_VI[c.pos] or c.pos or ""), 17, { color = GRAY }),
+    local others = {} -- what each other option means, so the learner sees why it doesn't fit
+    for i, o in ipairs(q.options) do
+        if i ~= q.answer then
+            local e, g = self.idx[o], c.og and c.og[o]
+            local mean = e and e.card.vi or g or (q.src and q.src[o]) or nil -- a meaning option: its English word
+            if mean then table.insert(others, o .. " = " .. mean) end
+        end
+    end
+    local word = {
+        self:verdict("✗  Chưa đúng", "Bạn chọn: " .. q.options[choice] .. "   ·   Đáp án: " .. q.options[q.answer]
+            .. (often and ("\n" .. often) or "")),
+        self:gap(10), self:rule(), self:gap(10),
+        self:text(c.w, self:oneLine(c.w, 32, 24), { bold = true, serif = true }),
+        self:text((c.ipa or "") .. "   ·   " .. (POS_VI[c.pos] or c.pos or ""), 17, { color = GRAY }),
+        self:gap(4),
+        self:text(c.vi, 22, { bold = true }),
+    }
+    local function ex(second) -- the sentence; the other options; a second example when there is room
+        local t = {
+            self:text("Trong câu này", 14, { bold = true, color = GRAY }),
             self:gap(4),
-            self:text(c.vi, 23, { bold = true }),
-        }),
-        self:card({
-            self:text("TRONG CÂU NÀY", 14, { bold = true, color = GRAY }),
+            self:rich(sentence, 21, nil, { serif = true }),
             self:gap(4),
-            self:rich(sentence, 22),
-            self:gap(4),
-            self:text(sentence_vi or "", 18, { color = GRAY }),
-            self:gap(12),
-            self:text("VÍ DỤ KHÁC", 14, { bold = true, color = GRAY }),
-            self:gap(4),
-            self:rich(other, 19),
-            self:text(other_vi, 16, { color = GRAY }),
-        }, { thin = true }),
-    }, self:buttons({ { text = "TIẾP TỤC  ▶", font_size = 23, callback = self:unlocked(function() self:nextStep() end) } }, 1, 72),
-        self:maybeFlash())
+            self:text(sentence_vi or "", 17, { color = GRAY }),
+        }
+        if #others > 0 then
+            for _, x in ipairs({ self:gap(12), self:text("Các đáp án khác", 14, { bold = true, color = GRAY }), self:gap(4),
+                self:text(table.concat(others, "  ·  "), 16) }) do table.insert(t, x) end
+        end
+        if second then
+            for _, x in ipairs({ self:gap(12), self:text("Ví dụ khác", 14, { bold = true, color = GRAY }), self:gap(4),
+                self:rich(other, 19, nil, { serif = true }), self:text(other_vi, 16, { color = GRAY }) }) do table.insert(t, x) end
+        end
+        return t
+    end
+    local bottom = self:buttons({ { text = "Tiếp tục  ›", font_size = 21, primary = true,
+        callback = self:unlocked(function() self:nextStep() end) } }, 1, 64)
+    local refresh = self:maybeFlash()
+    if self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), self:card(word), self:card(ex(true)) },
+            bottom, refresh) < 0 then -- a long one: without the second example
+        self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), self:card(word), self:card(ex(false)) },
+            bottom, refresh)
+    end
     self:lockTaps()
 end
 
@@ -467,14 +481,14 @@ function Journey:showMatch(step)
         local w = side == "L" and mt.left[i] or mt.right[i]
         local done = side == "L" and mt.done_l[i] or (side == "R" and mt.done_r[i])
         local picked = mt.pick and mt.pick.side == side and mt.pick.i == i
-        local border = done and Size.border.thin or Size.border.thick
+        local border = (picked or done) and 0 or Size.border.thin
         local pad = px(8)
         local iw, ih = cw - 2 * (pad + border), th - 2 * (pad + border)
         local label = TextBoxWidget:new{ text = side == "L" and w or self.idx[w].card.vi, width = iw, alignment = "center",
-            face = Font:getFace("cfont", side == "L" and 21 or 18), bold = side == "L",
-            fgcolor = done and not mt.complete and Blitbuffer.COLOR_GRAY_9 or nil }
-        local f = FrameContainer:new{ width = cw, height = th, bordersize = border, radius = Size.radius.window, padding = pad,
-            background = Blitbuffer.COLOR_WHITE, invert = picked,
+            face = side == "L" and C.serif(21, true) or Font:getFace("cfont", 18),
+            fgcolor = picked and Blitbuffer.COLOR_WHITE or (done and not mt.complete and GRAY or nil) }
+        local f = FrameContainer:new{ width = cw, height = th, bordersize = border, color = EDGE, radius = px(12), padding = pad,
+            background = picked and Blitbuffer.COLOR_BLACK or (done and Blitbuffer.COLOR_GRAY_E or Blitbuffer.COLOR_WHITE),
             CenterContainer:new{ dimen = Geom:new{ w = iw, h = ih }, label } }
         if done or mt.complete then return f end
         return Tap:new{ callback = self:unlocked(function() self:onTile(side, i) end), f }
@@ -488,14 +502,15 @@ function Journey:showMatch(step)
     local note = mt.note or " "
     r.flash = nil
     local head = self:card({
-        self:text("GHÉP TỪ VỚI NGHĨA", 15, { bold = true, color = GRAY }),
+        self:text("Ghép từ với nghĩa", 14, { bold = true, color = GRAY }),
         self:gap(4),
-        self:text("Chạm nghĩa của từ đang tô đen (chạm từ khác để đổi).", 17, { color = mt.complete and nil or GRAY }),
+        self:text(mt.complete and "Đọc lại các cặp một lượt rồi đi tiếp." or "Chạm nghĩa của từ đang tô đen (chạm từ khác để đổi).", 17,
+            { color = mt.complete and nil or GRAY }),
         self:gap(4),
         self:text(note, 19, { bold = true }),
-    }, { invert = mt.complete })
-    local bottom = mt.complete and self:buttons({ { text = "TIẾP TỤC  ▶", font_size = 23,
-        callback = self:unlocked(function() r.match = nil; self:nextStep() end) } }, 1, 72) or nil
+    })
+    local bottom = mt.complete and self:buttons({ { text = "Tiếp tục  ›", font_size = 21, primary = true,
+        callback = self:unlocked(function() r.match = nil; self:nextStep() end) } }, 1, 64) or nil
     self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), head, grid }, bottom)
     self:lockTaps(mt.complete and 0.6 or 0.4) -- a double tap must not pair twice
 end
@@ -522,8 +537,8 @@ function Journey:onTile(side, i)
             L.score(self.st, right)
             self:graded(right)
             r.flash = nil
-            mt.note = right and string.format("GHÉP ĐÚNG HẾT!  +%d", L.XP.right)
-                or string.format("XONG! Sai %d lần, lần sau sẽ tốt hơn.", mt.mistakes)
+            mt.note = right and string.format("✓ Ghép đúng hết!  +%d", L.XP.right)
+                or string.format("✓ Xong!  Sai %d lần, lần sau sẽ tốt hơn.", mt.mistakes)
             self:save()
         end
     else
@@ -553,24 +568,24 @@ function Journey:finishLesson()
     local new_ach = self:achievementsNow()
     self:save()
     local titles = { review = "Ôn tập xong!", retry = "Ôn xong từ sai!" }
-    local labels = { review = "ÔN TẬP XONG", retry = "ÔN XONG, ĐÁNH LẠI BOSS NHÉ" }
+    local labels = { review = "Ôn tập xong", retry = "Ôn xong, đánh lại boss nhé" }
     local third = r.kind == "lesson" and { tostring(r.learned), "từ mới" } or { tostring(r.total), "câu đã ôn" }
     local buttons = {}
     local k = L.next_lesson(st, m)
     if r.kind == "lesson" and k and r.guesses >= 4 and r.guessed >= r.guesses - 1 and r.right >= 0.9 * r.total
         and not st.passed[m.id] and L.can_skip(st, m) then -- most new words guessed, nearly all the rest right
-        table.insert(buttons, { text = "THẤY DỄ? ĐÁNH BOSS VƯỢT CHẶNG", font_size = 21, callback = function() self:testNode(r.map, k) end })
+        table.insert(buttons, { text = "Thấy dễ? đánh boss vượt chặng", font_size = 21, callback = function() self:testNode(r.map, k) end })
     end
     self:showResult({
         title = titles[r.kind] or string.format("Xong bài %d!", r.lesson),
-        map = m, label = labels[r.kind] or string.format("HOÀN THÀNH BÀI %d/%d", r.lesson, #L.lessons(m)),
+        map = m, label = labels[r.kind] or string.format("Hoàn thành bài %d/%d", r.lesson, #L.lessons(m)),
         stats = { { "+" .. thousands(st.xp - r.xp0), "điểm" },
             { string.format("%d%%", r.total > 0 and math.floor(100 * r.right / r.total + 0.5) or 100), "câu đúng" },
             third, { tostring((Streak.current())), "ngày liên tiếp" } },
         goal = { text = goal and string.format("✓ Xong mục tiêu hôm nay!  +%d điểm thưởng", L.XP.goal) or self:goalLine(),
             ratio = self:dayProgress() },
         achievements = new_ach, buttons = buttons,
-        note = (#r.confirmed > 0 or #r.unconfirmed > 0) and ( -- the "ĐÃ BIẾT" words, confirmed at the end
+        note = (#r.confirmed > 0 or #r.unconfirmed > 0) and ( -- the "Đã biết" words, confirmed at the end
             (#r.confirmed > 0 and string.format("Đã xác nhận: %s (ôn lại sau 4 ngày). ", table.concat(r.confirmed, ", ")) or "")
             .. (#r.unconfirmed > 0 and string.format("Chưa chắc: %s (ôn lại ngày mai).", table.concat(r.unconfirmed, ", ")) or "")) or nil,
     })
@@ -614,8 +629,8 @@ function Journey:finishTest()
     end
     self:showResult({
         title = "Kết quả trận boss",
-        map = m, label = got > 0 and string.format("%s CHẶNG %d!  %s", r.skip and "VƯỢT" or (r.big and "THẮNG BOSS LỚN" or "THẮNG BOSS"), r.map, stars(got))
-            or (r.skip and "CHƯA VƯỢT ĐƯỢC" or "CHƯA THẮNG BOSS"),
+        map = m, label = got > 0 and string.format("%s chặng %d!  %s", r.skip and "Vượt" or (r.big and "Thắng boss lớn" or "Thắng boss"), r.map, stars(got))
+            or (r.skip and "Chưa vượt được" or "Chưa thắng boss"),
         stats = r.total > r.here and { -- the pass mark counts the chặng's words; older words are shown apart
                 { string.format("%d/%d", r.here_right, r.own), "từ của chặng" },
                 { string.format("%d/%d", r.right - r.here_right, r.total - r.here), "từ đã học trước" },
@@ -631,35 +646,36 @@ end
 function Journey:showResult(o)
     self.run = nil
     local cards = {}
-    local h = math.floor((self.card_w - 2 * Size.border.thick) * 480 / 1188)
-    table.insert(cards, self:card({ self:picture(o.map, h, o.label, nil, o.map.topic.name) }, { pad = 0 }))
+    local h = math.floor((self.card_w - 2 * Size.border.thin) * 480 / 1188)
+    table.insert(cards, self:pictureCard(self:picture(o.map, h), o.label, o.map.topic.name))
     table.insert(cards, self:stats(o.stats))
     if o.goal then
-        table.insert(cards, self:card({ self:text(o.goal.text, 19, { bold = true }), self:gap(6), self:bar(o.goal.ratio) }, { thin = true }))
+        table.insert(cards, self:card({ self:text(o.goal.text, 19, { bold = true }), self:gap(8), self:bar(o.goal.ratio) }))
     end
-    if o.note then table.insert(cards, self:card({ self:text(o.note, 19, { align = "center" }) }, { thin = true })) end
+    if o.note then table.insert(cards, self:card({ self:text(o.note, 18, { align = "center" }) })) end
     for i, a in ipairs(o.achievements or {}) do
         if i > 3 then break end
         local pic = self:art(a[4] .. ".png", px(90), px(90))
         table.insert(cards, self:card({ hgroup({
             pic or HorizontalSpan:new{ width = 0 }, HorizontalSpan:new{ width = px(14) },
-            vgroup({ self:text("THÀNH TÍCH MỚI!", 14, { bold = true, color = GRAY, width = self.inner_w - px(104) }),
+            vgroup({ self:text("Thành tích mới!", 14, { bold = true, color = GRAY, width = self.inner_w - px(104) }),
                 self:text(a[2], 22, { bold = true, width = self.inner_w - px(104) }),
                 self:text(a[3], 16, { width = self.inner_w - px(104) }) }),
-        }) }, { thin = true }))
+        }) }))
     end
     local rows = {}
     for _, b in ipairs(o.buttons or {}) do table.insert(rows, b) end
     local nxt = o.go_on ~= false and self:nextAction()
     if nxt then
         local moved = nxt.k and not nxt.review and o.map and self.maps[L.current(self.st, self.maps)] ~= o.map -- a new chặng opened
-        table.insert(rows, { text = (nxt.k and not nxt.review) and (moved and string.format("SANG CHẶNG %d  ·  BÀI %d  ▶",
-                L.current(self.st, self.maps), nxt.k) or string.format("HỌC TIẾP  ·  BÀI %d  ▶", nxt.k)) or nxt.label,
-            font_size = 22, callback = nxt.action })
+        table.insert(rows, { text = (nxt.k and not nxt.review) and (moved and string.format("Sang chặng %d  ·  bài %d  ›",
+                L.current(self.st, self.maps), nxt.k) or string.format("Học tiếp  ·  bài %d  ›", nxt.k)) or nxt.label,
+            font_size = 20, callback = nxt.action })
     end
-    table.insert(rows, { text = "VỀ TRANG CHÍNH", callback = function() self:showHome() end })
+    table.insert(rows, { text = "Về trang chính", font_size = 19, callback = function() self:showHome() end })
+    rows[1].primary = true -- the next step is the main action
     for _, b in ipairs(rows) do b.callback = self:unlocked(b.callback) end -- the last answer's double tap lands here
-    while self:render(o.title, nil, function() self:showHome() end, cards, self:buttons(rows, 1, 64), "flashui") < 0 and #cards > 2 do
+    while self:render(o.title, nil, function() self:showHome() end, cards, self:buttons(rows, 1, 60), "flashui") < 0 and #cards > 2 do
         table.remove(cards) -- too many new achievements for one screen: the achievements screen lists them all anyway
     end
     self:lockTaps(0.8)

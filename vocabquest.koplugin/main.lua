@@ -47,8 +47,10 @@ function Journey:init()
         built.G = ok_g and G or {}
         local ok_c, CH = pcall(require, "vq_challenge") -- the Thử thách ngày pool (optional)
         built.CH = ok_c and CH or {}
+        local ok_r, R = pcall(require, "vq_reading") -- Luyện đọc passages (optional)
+        built.R = ok_r and R or {}
     end
-    self.maps, self.idx, self.all, self.G, self.CH = built[1], built[2], built[3], built.G, built.CH
+    self.maps, self.idx, self.all, self.G, self.CH, self.R = built[1], built[2], built[3], built.G, built.CH, built.R
     L.migrate(self.st, self.maps, self:today())
     self.ach_list = L.achievements(Data, self.maps)
     -- a word missing from the data (renamed or dropped by an update) is put aside, not deleted: it would stay due
@@ -78,7 +80,7 @@ function Journey:welcome()
         UIManager:show(InfoMessage:new{ text = (old and "Hành Trình Tiếng Anh có cách học mới:\n" or "Chào mừng bạn đến với Hành Trình Tiếng Anh!\n")
             .. "• Gặp từ mới thì đoán nghĩa trước, rồi xem thẻ từ.\n"
             .. "• Mỗi ngày 20 từ mới (ít hơn khi có nhiều từ cần ôn), muốn học thêm bao nhiêu cũng được.\n• Học khoảng 20 từ là đánh một boss.\n"
-            .. string.format("• %d chặng theo chủ đề, mỗi chặng có một bức tranh riêng. Thấy dễ thì chạm ô BOSS để vượt chặng.", #self.maps)
+            .. string.format("• %d chặng theo chủ đề, mỗi chặng có một bức tranh riêng. Thấy dễ thì chạm ô Boss để vượt chặng.", #self.maps)
             .. (old and "\n\nTừ đã học, điểm và chuỗi ngày của bạn vẫn giữ nguyên." or ""),
             dismiss_callback = function() self:askGoal() end }) -- a heavy day's question comes after the note
         return true
@@ -88,8 +90,8 @@ function Journey:welcome()
         self:save()
         UIManager:show(InfoMessage:new{ text = "Hai game tiếng Anh nay là một:\n"
             .. "1. Học từ như cũ; cuối chặng là đánh boss, mỗi 10 chặng có Boss lớn ôn lại từ cũ.\n"
-            .. "2. MẪU CÂU (mới): học ngữ pháp rồi đánh boss, không chặn đường học từ.\n"
-            .. "3. NHIỆM VỤ HÔM NAY: ôn từ, học từ mới, một trận Mẫu câu, Thử thách ngày 5 câu.\n"
+            .. "2. Mẫu câu (mới): học ngữ pháp rồi đánh boss, không chặn đường học từ.\n"
+            .. "3. Nhiệm vụ hôm nay: ôn từ, học từ mới, một trận Mẫu câu, Thử thách ngày 5 câu.\n"
             .. "Game boss cũ đã gộp vào đây. Sổ tay có lọc chủ đề và tìm từ.\n\nTiến độ của bạn vẫn giữ nguyên.",
             dismiss_callback = function() self:askGoal() end })
         return true
@@ -144,6 +146,7 @@ require("vq_home")
 require("vq_run")
 require("vq_pages")
 require("vq_patterns")
+require("vq_read")
 
 ---- plugin -------------------------------------------------------------------------------------------------------
 

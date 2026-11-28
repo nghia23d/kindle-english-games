@@ -28,26 +28,26 @@ function Journey:nextAction()
     local finished = st.passed[m.id] ~= nil -- the last chặng is passed: the journey is done
     local k = not finished and L.next_lesson(st, m)
     local t = L.today_rec(st, today)
-    local review = { label = string.format("ÔN TẬP  ·  %d TỪ  ▶", math.min(ndue, L.REVIEW_SESSION)),
+    local review = { label = string.format("Ôn tập  ·  %d từ  ›", math.min(ndue, L.REVIEW_SESSION)),
         action = function() self:startReview() end, review = true }
     if ndue >= L.REVIEW_FIRST and left > 0 then return review end
     if not finished and not k then
         if st.retry and st.retry.map == m.id and #st.retry.missed > 0 then
-            return { label = string.format("ÔN LẠI %d TỪ SAI  ▶", #st.retry.missed), action = function() self:startRetry() end, retry = true }
+            return { label = string.format("Ôn lại %d từ sai  ›", #st.retry.missed), action = function() self:startRetry() end, retry = true }
         end
-        return { label = L.is_big(ci) and "ĐÁNH BOSS LỚN  ▶" or "ĐÁNH BOSS CHẶNG  ▶", action = function() self:startTest(ci) end, test = true }
+        return { label = L.is_big(ci) and "Đánh boss lớn  ›" or "Đánh boss chặng  ›", action = function() self:startTest(ci) end, test = true }
     end
     if k and t.learned < L.goal(st, today) then -- lessons and review blocks take turns: no day opens with a wall of reviews
         if t.last == "lesson" and left >= 2 * L.REVIEW_MIN then return review end
-        return { label = string.format("HỌC BÀI %d  ▶", k), action = function() self:startLesson() end, k = k }
+        return { label = string.format("Học bài %d  ›", k), action = function() self:startLesson() end, k = k }
     end
     if left > 0 then return review end
     if ndue > 0 then -- the day's goal is met but words are overdue: they come before more new words
-        return { label = string.format("ÔN THÊM  ·  %d TỪ  ▶", ndue), action = function() self:startReview() end,
+        return { label = string.format("Ôn thêm  ·  %d từ  ›", ndue), action = function() self:startReview() end,
             review = true, over = true, k = k }
     end
     if k then
-        return { label = string.format("HỌC THÊM  ·  BÀI %d  ▶", k), action = function() self:startLesson() end, k = k }
+        return { label = string.format("Học thêm  ·  bài %d  ›", k), action = function() self:startLesson() end, k = k }
     end
 end
 
@@ -81,7 +81,7 @@ function Journey:showHome()
         sub = "Ôn lại các từ làm sai, rồi đánh lại boss."
     elseif nxt.test then
         local own, old = L.test_counts(st, m, self.idx, today, ci)
-        sub = L.is_big(ci) and string.format("BOSS LỚN: %d câu, hỏi lại cả từ cũ; đúng %d câu là thắng.", own + old, L.need(own + old))
+        sub = L.is_big(ci) and string.format("Boss lớn: %d câu, hỏi lại cả từ cũ; đúng %d câu là thắng.", own + old, L.need(own + old))
             or old > 0 and string.format("Trận boss: %d từ của chặng + %d từ cũ; đúng %d/%d từ của chặng là thắng.", own, old, L.need(own), own)
             or string.format("Trận boss %d câu: đúng %d câu là thắng.", own, L.need(own))
     else
@@ -96,37 +96,45 @@ function Journey:showHome()
     end
     -- MẪU CÂU: "●" when one waits (a due refight first, else the next open one): the button opens it, else the list
     local gp, gre = L.grammar_next(st, self.maps, self.G or {}, today)
+    local function screen(tight) -- tight 1: without the light-day note; 2: smaller gaps and picture (long texts)
+    local g = tight >= 2 and 6 or 12
     local hero = self:card({
-        self:picture(m, math.floor((self.card_w - 2 * Size.border.thick) * self.layout.pic), string.format("CHẶNG %d/%d", ci, #self.maps),
-            nil, m.topic.name),
-        FrameContainer:new{ bordersize = 0, padding = Size.padding.large, vgroup({
-            self:text(line, 18, { bold = true }),
-            self:gap(8),
+        self:picture(m, math.floor((self.card_w - 2 * Size.border.thin) * self.layout.pic * (tight >= 2 and 0.85 or 1))),
+        FrameContainer:new{ bordersize = 0, padding = Size.padding.large + px(4), padding_top = px(12), vgroup({
+            self:text(m.topic.name, 24, { bold = true, serif = true }),
+            self:text(string.format("Chặng %d/%d  ·  %s", ci, #self.maps, line), 15, { color = GRAY }),
+            self:gap(g),
             self:lessonPath(m, L.next_lesson(st, m), ci),
-            self:gap(8),
+            self:gap(10),
             self:text(sub, 16, { color = GRAY }),
         }) },
     }, { pad = 0 })
+    local nav = {
+        { icon = "map", text = "Bản đồ", callback = function() self:showMap() end },
+        { icon = "notebook", text = "Sổ tay", callback = function() self:showNotebook(1) end },
+        { icon = "pattern", text = gp and (gre and "Ôn mẫu câu" or "Mẫu câu mới") or "Mẫu câu", bold = gp and true,
+            callback = function() if gp then self:showLesson(gp, gre) else self:showPatterns() end end },
+        { icon = "trophy", text = "Thành tích", callback = function() self:showAchievements(1) end },
+    }
+    if #(self.R or {}) > 0 then
+        table.insert(nav, 4, { icon = "reading", text = "Luyện đọc", callback = function() self:showReading() end })
+    end
     local bottom = vgroup({
-        self:dayCard(),
-        self:gap(6),
+        self:dayCard(tight >= 1),
+        self:gap(g),
         (nxt and nxt.over and nxt.k) and self:buttons({ -- the day's goal is met: reviewing or learning more, the learner picks
-            { text = string.format("ÔN THÊM · %d TỪ  ▶", due), font_size = 21, callback = nxt.action },
-            { text = string.format("HỌC THÊM · BÀI %d  ▶", nxt.k), font_size = 21, callback = function() self:startLesson() end },
-        }, 2, 66, { invert = true }) or self:buttons({ { text = nxt and nxt.label or "XEM LẠI BẢN ĐỒ", font_size = 23,
-            callback = nxt and nxt.action or function() self:showMap() end } }, 1, 66, { invert = true }),
-        self:gap(6),
-        self:buttons({
-            { text = "BẢN ĐỒ", font_size = 15, callback = function() self:showMap() end },
-            { text = "SỔ TAY", font_size = 15, callback = function() self:showNotebook(1) end },
-            { text = gp and (gre and "ÔN MẪU CÂU" or "MẪU CÂU MỚI") or "MẪU CÂU", font_size = 15,
-                callback = function() if gp then self:showLesson(gp, gre) else self:showPatterns() end end },
-            { text = "THÀNH TÍCH", font_size = 15, callback = function() self:showAchievements(1) end },
-        }, 4, 56),
+            { text = string.format("Ôn thêm %d từ  ›", due), font_size = 20, primary = true, callback = nxt.action },
+            { text = string.format("Học thêm bài %d  ›", nxt.k), font_size = 20, callback = function() self:startLesson() end },
+        }, 2, 62) or self:buttons({ { text = nxt and nxt.label or "Xem lại bản đồ", font_size = 21, primary = true,
+            callback = nxt and nxt.action or function() self:showMap() end } }, 1, 62),
+        self:gap(g),
+        self:navBar(nav),
     }, "center")
     -- the rank and points under the title: the screen's room goes to the picture and today's missions
-    self:render("Hành Trình Tiếng Anh", string.format("%s  ·  %s điểm%s", rank, thousands(st.xp),
-            hi and string.format("  ·  còn %s điểm lên %s", thousands(hi - st.xp), next_rank) or ""),
+    return self:render("Hành Trình Tiếng Anh", string.format("%s  ·  %s điểm%s", rank, thousands(st.xp),
+            hi and string.format("  ·  còn %s điểm để lên hạng %s", thousands(hi - st.xp), next_rank) or ""),
         function() self:onClose() end, { hero }, bottom, "flashui")
+    end
+    for tight = 0, 2 do if screen(tight) >= 0 then break end end
     if self.ready then self:askGoal() end -- a new day began while the game was open
 end

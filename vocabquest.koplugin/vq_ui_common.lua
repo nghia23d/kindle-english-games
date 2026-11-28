@@ -1,6 +1,7 @@
 -- Shared by the screens of Hành Trình Từ Vựng (vq_ui, vq_home, vq_run, vq_pages and main): KOReader widgets,
 -- labels, small helpers, the Tap area and the Journey screen class whose methods those files define.
 local Blitbuffer = require("ffi/blitbuffer")
+local Button = require("ui/widget/button")
 local ButtonTable = require("ui/widget/buttontable")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local ConfirmBox = require("ui/widget/confirmbox")
@@ -37,15 +38,27 @@ local POS_VI = { noun = "danh từ", verb = "động từ", adjective = "tính t
 -- upper-case labels are written out: string.upper breaks Vietnamese letters
 local POS_UP = { noun = "DANH TỪ", verb = "ĐỘNG TỪ", adjective = "TÍNH TỪ", adverb = "TRẠNG TỪ",
     ["phrasal verb"] = "CỤM ĐỘNG TỪ", idiom = "THÀNH NGỮ", collocation = "CỤM TỪ" }
-local KIND = { new = "TỪ MỚI  ·  ĐOÁN THỬ, SAI KHÔNG SAO", meaning = "TỪ IN ĐẬM NGHĨA LÀ GÌ?", meaning1 = "TỪ IN ĐẬM NGHĨA LÀ GÌ?",
-    vi2en = "CHỌN TỪ TIẾNG ANH CÓ NGHĨA NÀY",
-    cloze_vi = "ĐIỀN TỪ VÀO CHỖ TRỐNG", cloze = "ĐIỀN TỪ VÀO CHỖ TRỐNG", cloze2 = "ĐIỀN TỪ VÀO CHỖ TRỐNG" }
+local KIND = { new = "Từ mới  ·  đoán thử, sai không sao", meaning = "Từ in đậm nghĩa là gì?", meaning1 = "Từ in đậm nghĩa là gì?",
+    vi2en = "Chọn từ tiếng Anh có nghĩa này",
+    cloze_vi = "Điền từ vào chỗ trống", cloze = "Điền từ vào chỗ trống", cloze2 = "Điền từ vào chỗ trống" }
+-- the question kinds in the data are upper case (they are compared too); shown in sentence case
+local KIND_LABEL = { ["NGỮ PHÁP"] = "Ngữ pháp", ["TÌM LỖI SAI"] = "Tìm lỗi sai", ["VIẾT LẠI CÂU"] = "Viết lại câu",
+    ["HỘI THOẠI"] = "Hội thoại", ["THÀNH NGỮ & CỤM TỪ"] = "Thành ngữ & cụm từ", ["TỪ VỰNG"] = "Từ vựng",
+    ["ĐỌC HIỂU"] = "Đọc hiểu", ["ĐỒNG NGHĨA & CẤU TẠO TỪ"] = "Đồng nghĩa & cấu tạo từ" }
+local function kind_label(k) return KIND_LABEL[k] or k or "" end
 local HALF = { "Cơ bản", "Nâng cao" }
 -- The level a chặng's words really are (a "Cơ bản" chặng late in the journey can be mostly B2).
 local function level(m) return m.diff < 1.5 and "B1" or m.diff < 2.3 and "B2" or "C1" end
 local GRAY = Blitbuffer.COLOR_GRAY_5
+local SOFT = Blitbuffer.COLOR_GRAY_9 -- card borders (DESIGN.md: soft lines, white space instead of frames)
+local EDGE = Blitbuffer.COLOR_GRAY_7 -- button borders: a little darker, so a tappable thing reads as one
+local LINE = Blitbuffer.COLOR_GRAY_D -- separators between list rows
 math.randomseed(os.time())
 local function px(n) return Screen:scaleBySize(n) end
+-- Noto Serif (bundled with KOReader) for titles and English content, like a printed book; Noto Sans if it is missing
+local function serif(size, bold)
+    return Font:getFace(bold and "NotoSerif-Bold.ttf" or "NotoSerif-Regular.ttf", size) or Font:getFace("cfont", size)
+end
 local function thousands(n) return (tostring(math.floor(n)):reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", "")) end
 local function stars(n) return n > 0 and (string.rep("★", n) .. string.rep("☆", 3 - n)) or "" end
 local function shuffle(t)
@@ -56,8 +69,9 @@ end
 -- at which every label fits on one line; if some label is longer, everything is `min` and those long labels get
 -- `min + 1`, which KOReader's button steps down once to `min` while wrapping them on 2 lines.
 local function answer_fonts(self, texts, size, min)
-    local max_w = math.floor((self.card_w - 2 * Size.border.thick - Size.line.medium) / 2) - 2 * Size.padding.large
-    local function width(t, s) return TextWidget:new{ text = t, face = Font:getFace("cfont", s), bold = true }:getSize().w end
+    -- the width inside one of two answer pills (Journey:buttons: a gap of px(10), padding_h px(14), a thin border)
+    local max_w = math.floor((self.card_w - px(10)) / 2) - 2 * (px(14) + Size.border.thin)
+    local function width(t, s) return TextWidget:new{ text = t, face = Font:getFace("cfont", s), bold = false }:getSize().w end
     for s = size, min, -1 do
         local fits = true
         for _, t in ipairs(texts) do
@@ -104,6 +118,7 @@ end
 
 return {
     Blitbuffer = Blitbuffer,
+    Button = Button,
     ButtonTable = ButtonTable,
     CenterContainer = CenterContainer,
     ConfirmBox = ConfirmBox,
@@ -139,9 +154,14 @@ return {
     POS_UP = POS_UP,
     KIND = KIND,
     HALF = HALF,
+    kind_label = kind_label,
     level = level,
     GRAY = GRAY,
+    SOFT = SOFT,
+    EDGE = EDGE,
+    LINE = LINE,
     px = px,
+    serif = serif,
     thousands = thousands,
     stars = stars,
     shuffle = shuffle,

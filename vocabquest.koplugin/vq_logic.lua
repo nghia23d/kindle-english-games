@@ -452,53 +452,65 @@ local function shuffle(t, rng)
     return t
 end
 
--- Vietnamese meanings of other words (same part of speech first) as wrong options for a meaning question,
+-- Vietnamese meanings of other words as wrong options for a meaning question: the card's vetted near words first
+-- (tempting: same scene and field, rated by two models; never right: solved blind by both; vq_cloze.lua), then
+-- words of its place with the same part of speech;
 -- never one of a word easy to mix up with it (L.close).
 local function meaning_options(card, dest, all, rng)
     local opts, seen, src = { card.vi }, { [card.vi] = true }, { [card.vi] = card.w }
-    local function take(pool, same_pos)
+    local function take(pool, same_pos, limit)
         local idx = {}
         for i = 1, #pool do idx[i] = i end
         shuffle(idx, rng)
         for _, i in ipairs(idx) do
             local c = pool[i]
-            if #opts >= 4 then return end
+            if #opts >= (limit or 4) then return end
             if c.w ~= card.w and not seen[c.vi] and (not same_pos or c.pos == card.pos) and not L.close(c, card) then
                 seen[c.vi], src[c.vi] = true, c.w
                 table.insert(opts, c.vi)
             end
         end
     end
-    take(dest.words, true); take(dest.words, false); take(all, false)
+    take(card.near or {}, false, 4); take(dest.words, true); take(dest.words, false); take(all, false)
     return opts, src
 end
 
--- English words for a "vi2en" question: the word and three others of its place with the same part of speech and other senses.
+-- English words for a "vi2en" question: the word, its near words, then others of its place with the same part of
+-- speech and other senses.
 local function word_options(card, dest, all, rng)
     local opts, seen = { card.w }, { [card.w] = true }
-    local function take(pool, same_pos)
+    local function take(pool, same_pos, limit)
         local idx = {}
         for i = 1, #pool do idx[i] = i end
         shuffle(idx, rng)
         for _, i in ipairs(idx) do
             local c = pool[i]
-            if #opts >= 4 then return end
+            if #opts >= (limit or 4) then return end
             if not seen[c.w] and (not same_pos or c.pos == card.pos) and not L.close(c, card) then
                 seen[c.w] = true
                 table.insert(opts, c.w)
             end
         end
     end
-    take(dest.words, true); take(all, true); take(all, false)
+    take(card.near or {}, false, 4); take(dest.words, true); take(all, true); take(all, false)
     return opts
 end
 
--- Better wrong options for the fill-the-blank questions, when the plugin ships them (vq_cloze.lua):
--- { [headword] = { c1 = { 3 options for cz }, c2 = { 3 options for ex2 with its bold word blanked } } }.
+-- Better wrong options, when the plugin ships them (vq_cloze.lua): { [headword] = { c1 = { 3 options for cz },
+-- c2 = { 3 options for ex2 with its bold word blanked }, near = { headwords }, g = { [option] = Vietnamese gloss } } }.
+-- near becomes the cards themselves (card.near); g becomes card.og, read by the feedback's "Các đáp án khác" line.
 function L.use_cloze(all, cloze)
+    local by = {}
+    for _, c in ipairs(all) do by[c.w] = c end
     for _, c in ipairs(all) do
         local d = cloze[c.w]
-        if d then c.cz_o, c.ex2_o = d.c1 or c.cz_o, d.c2 end
+        if d then
+            c.cz_o, c.ex2_o, c.og = d.c1 or c.cz_o, d.c2, d.g
+            if d.near then
+                c.near = {}
+                for _, w in ipairs(d.near) do if by[w] then c.near[#c.near + 1] = by[w] end end
+            end
+        end
     end
 end
 
