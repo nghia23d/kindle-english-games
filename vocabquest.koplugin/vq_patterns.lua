@@ -181,7 +181,7 @@ function Journey:fightQuestion(step)
     end
     local pic = #src.q > 200 and 0.2 or self.layout.pic -- a reading passage needs the room
     self:render(f.challenge and "Thử thách ngày" or step.warm and "Khởi động" or "Đánh boss mẫu câu", f.p.name, function() self:quitFight() end, {
-        self:card({ self:picture(nil, math.floor(bw * pic), f.challenge and "THỬ THÁCH NGÀY  ·  CÓ GIẢI THÍCH SAU MỖI CÂU"
+        self:card({ self:picture(nil, math.floor(bw * pic), f.challenge and "THỬ THÁCH NGÀY"
             or step.warm and "KHỞI ĐỘNG  ·  SAI KHÔNG MẤT TIM" or nil, nil, nil, flash, tap,
             not step.warm and self:bossHud(f.hp, f.hp_max, f.hearts, L.HEARTS) or nil, f.p.boss) }, { pad = 0 }),
         self:card({ head, self:gap(6), text }),

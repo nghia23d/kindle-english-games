@@ -68,7 +68,8 @@ end
 function Journey:chip(str, size, opts)
     opts = opts or {}
     return FrameContainer:new{
-        bordersize = Size.border.thick, radius = Size.radius.window, padding = px(6), padding_left = px(12), padding_right = px(12),
+        bordersize = opts.small and Size.border.thin or Size.border.thick, radius = Size.radius.window,
+        padding = opts.small and px(3) or px(6), padding_left = opts.small and px(7) or px(12), padding_right = opts.small and px(7) or px(12),
         background = Blitbuffer.COLOR_WHITE, invert = opts.invert,
         TextWidget:new{ text = str, face = Font:getFace("cfont", size), bold = true, padding = 0 },
     }
@@ -223,21 +224,20 @@ function Journey:bar(ratio, width, height)
         fillcolor = Blitbuffer.COLOR_BLACK }
 end
 
--- A boss fight's state on its own white panel (laid across the top of the picture): the boss's HP and the hearts left.
+-- A boss fight's state as two small panels in the picture's top corners (the art stays visible between them):
+-- the boss's HP on the left, the hearts left on the right.
 function Journey:bossHud(hp, hp_max, hearts, hearts_max)
-    local pad, gap = px(8), px(20)
-    local half = math.floor((self.card_w - 2 * Size.border.thick - 2 * px(10) - 2 * pad - 2 * Size.border.thin - gap) / 2)
+    local w = px(120)
     local function side(label, cur, max)
         cur = math.max(0, cur)
-        return vgroup({
-            self:text(string.format("%s  %d/%d", label, cur, max), 15, { bold = true, width = half }),
-            VerticalSpan:new{ width = px(3) },
-            self:bar(cur / math.max(1, max), half, px(12)),
-        })
+        return FrameContainer:new{ bordersize = Size.border.thin, radius = Size.radius.window, padding = px(3),
+            padding_left = px(6), padding_right = px(6), background = Blitbuffer.COLOR_WHITE,
+            vgroup({ self:text(string.format("%s  %d/%d", label, cur, max), 12, { bold = true, width = w }),
+                VerticalSpan:new{ width = px(2) }, self:bar(cur / math.max(1, max), w, px(8)) }) }
     end
-    return FrameContainer:new{ bordersize = Size.border.thin, radius = Size.radius.window, padding = pad,
-        background = Blitbuffer.COLOR_WHITE,
-        hgroup({ side("BOSS", hp, hp_max), HorizontalSpan:new{ width = gap }, side("TIM CỦA BẠN", hearts, hearts_max) }) }
+    local l, r = side("BOSS", hp, hp_max), side("TIM", hearts, hearts_max)
+    local gap = self.card_w - 2 * Size.border.thick - 2 * px(10) - l:getSize().w - r:getSize().w
+    return hgroup({ l, HorizontalSpan:new{ width = gap }, r })
 end
 
 -- The chặng's picture across a card, labels laid over it: tl = top left (black), tr = top right (black), bl = bottom left,
@@ -259,23 +259,23 @@ function Journey:picture(m, h, tl, tr, bl, note, note_tap, hud, boss)
         table.insert(over, hud)
     end
     if tl then
-        local c = self:chip(tl, 15, { invert = true })
+        local c = self:chip(tl, 12, { invert = true, small = true })
         c.overlap_offset = { px(10), px(10) }
         table.insert(over, c)
     end
     if tr then
-        local c = self:chip(tr, 17, { invert = true })
+        local c = self:chip(tr, 12, { invert = true, small = true })
         c.overlap_offset = { bw - c:getSize().w - px(10), px(10) }
         table.insert(over, c)
     end
     if bl then
-        local c = self:chip(bl, 26)
+        local c = self:chip(bl, 17, { small = true })
         c.overlap_offset = { px(10), h - c:getSize().h - px(10) }
         table.insert(over, c)
     end
     for i, text in ipairs(note or {}) do
-        local c = self:chip(note_tap and (text .. "  ›") or text, 17, { invert = true })
-        if c:getSize().w <= bw - 2 * px(10) or i == #note then
+        local c = self:chip(note_tap and (text .. "  ›") or text, 13, { invert = true, small = true })
+        if c:getSize().w <= math.floor(bw * 0.8) or i == #note then -- small, so most of the picture stays in view
             local w = note_tap and Tap:new{ callback = note_tap, c } or c -- "›": tap it to see the last sentence again
             w.overlap_offset = { px(10), h - c:getSize().h - px(10) }
             table.insert(over, w)
