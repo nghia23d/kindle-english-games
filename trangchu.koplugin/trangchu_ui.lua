@@ -243,7 +243,9 @@ end
 function Home:headline(str)
     local search = Tap:new{ callback = function() self:askSearch() end, name = "search",
         CenterContainer:new{ dimen = Geom:new{ w = px(44), h = px(44) }, self:icon("search", px(22)) } }
-    return self:spread(self:text(str, HEAD, { serif = "serif", max_width = self.cw - px(56) }), search)
+    local close = Tap:new{ callback = function() self:onClose() end, name = "close", -- always a way back to KOReader
+        CenterContainer:new{ dimen = Geom:new{ w = px(44), h = px(44) }, self:icon("close", px(20)) } }
+    return self:spread(self:text(str, HEAD, { serif = "serif", max_width = self.cw - px(104) }), hgroup({ search, hgap(8), close }))
 end
 
 -- A book's cover fitted in w x h (top aligned), or a plain typeset cover: its title in serif.
@@ -447,7 +449,7 @@ function More:init()
     self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
     self.ges_events = { TapOutside = { GestureRange:new{ ges = "tap", range = self.dimen } } }
 end
-function More:onTapOutside() UIManager:close(self); return true end
+function More:onTapOutside() UIManager:close(self, "ui"); return true end
 
 function Home:showMore()
     local items = { { "folder", "Thư mục sách", function() self:onClose() end, "more:folder" },
@@ -460,7 +462,11 @@ function Home:showMore()
     local popup = More:new{}
     for i, it in ipairs(items) do
         local cell = hgroup({ self:icon(it[1], px(24)), hgap(16), self:text(it[2], BODY) })
-        menu[1][#menu[1] + 1] = Tap:new{ name = it[4], callback = function() UIManager:close(popup); it[3]() end,
+        menu[1][#menu[1] + 1] = Tap:new{ name = it[4], callback = function()
+            UIManager:close(popup, "ui")
+            local ok = pcall(it[3])
+            if not ok then self:onClose() end -- whatever goes wrong, the way out still works
+        end,
             LeftContainer:new{ dimen = Geom:new{ w = w - 2 * px(8), h = px(48) }, hgroup({ hgap(8), cell }) } }
         if i < #items then menu[1][#menu[1] + 1] = self:rule(w - 2 * px(8)) end
     end
@@ -470,7 +476,7 @@ function Home:showMore()
     over[1] = menu
     popup[1] = over
     self.more = popup
-    UIManager:show(popup)
+    UIManager:show(popup, "ui")
 end
 
 ---- the screen ------------------------------------------------------------------------------------------------------
@@ -545,11 +551,13 @@ function Home:openGame()
 end
 
 function Home:showHistory()
+    self:onClose()
     local f = fm()
     if f and f.history and f.history.onShowHist then pcall(f.history.onShowHist, f.history) end
 end
 
 function Home:showMenu()
+    self:onClose()
     local f = fm()
     if f and f.menu and f.menu.onShowMenu then pcall(f.menu.onShowMenu, f.menu) end
 end
@@ -597,8 +605,9 @@ function Home:onShowingReader() -- a book is opening (from here or the history):
 end
 
 function Home:onClose()
+    if self.closed then return true end
     self.closed = true
-    if self.more then UIManager:close(self.more) end
+    if self.more then UIManager:close(self.more, "ui") end
     UIManager:close(self, "ui")
     return true
 end
