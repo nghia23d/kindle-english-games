@@ -204,6 +204,7 @@ function Journey:questionScreen(q, body, bottom)
         UIManager:show(InfoMessage:new{ text = "Mẹo: trả lời đúng thì chạm dòng ✓ … › để xem lại câu vừa làm và bản dịch.", timeout = 4 })
     end
     if flash then table.insert(body, 1, self:gap(8)); table.insert(body, 1, self:note(flash, tap)) end
+    self.pending_lookup = (q.kind == "vi2en" and "" or (q.text or "")) .. " " .. ((q.kind == "meaning" or q.kind == "meaning1" or q.kind == "new") and "" or table.concat(q.options or {}, " ")) -- hold: look up its words
     self:render(self:runTitle(), nil, function() self:quitRun() end, {
         self:progress(),
         self:card({ self:picture(m, h, nil, nil, nil, nil, nil,
@@ -394,6 +395,7 @@ function Journey:showCard(c, o)
     if #more > 0 then table.insert(children, self:card(more)) end
     if o.notebook then
         local back = function() self:showNotebook(o.notebook.page, o.notebook.tab) end
+        self.pending_lookup = c.w .. " " .. c.ex .. " " .. (c.ex2 or "") -- hold: look up its words
         return self:render("Sổ tay", nil, back, children,
             self:buttons({ { text = "‹  Quay lại sổ tay", font_size = 20, callback = back } }, 1, 62))
     end
@@ -401,6 +403,7 @@ function Journey:showCard(c, o)
     if o.known then
         table.insert(row, 1, { text = "Đã biết từ này", font_size = 19, callback = self:unlocked(function() self:knowWord(c) end) })
     end
+    self.pending_lookup = c.w .. " " .. c.ex .. " " .. (c.ex2 or "") -- hold: look up its words
     self:render(self:runTitle(), nil, function() self:quitRun() end, children, self:buttons(row, #row, 64), self:maybeFlash())
     self:lockTaps()
 end
@@ -451,8 +454,10 @@ function Journey:showFeedback(q, choice)
     local bottom = self:buttons({ { text = "Tiếp tục  ›", font_size = 21, primary = true,
         callback = self:unlocked(function() self:nextStep() end) } }, 1, 64)
     local refresh = self:maybeFlash()
+    self.pending_lookup = sentence .. " " .. (other or "") .. " " .. table.concat(q.options or {}, " ") -- hold: look up its words
     if self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), self:card(word), self:card(ex(true)) },
             bottom, refresh) < 0 then -- a long one: without the second example
+        self.pending_lookup = sentence .. " " .. (other or "") -- hold: look up its words
         self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), self:card(word), self:card(ex(false)) },
             bottom, refresh)
     end

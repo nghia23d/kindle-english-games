@@ -271,6 +271,7 @@ function Journey:fightQuestion(step)
             callback = self:unlocked(function() self:onFight(step, n) end) }
     end
     local pic = #src.q > 200 and 0.2 or self.layout.pic -- a reading passage needs the room
+    self.pending_lookup = src.q .. " " .. table.concat(q.options or {}, " ") -- hold: look up its words
     self:render(f.challenge and "Thử thách ngày" or step.warm and "Khởi động" or "Đánh boss mẫu câu", f.p.name, function() self:quitFight() end, {
         self:card({ self:picture(nil, math.floor(bw * pic), nil, nil, nil, nil, nil,
             not step.warm and self:bossHud(f.hp, f.hp_max, f.hearts, L.HEARTS) or nil, f.p.boss) }, { pad = 0 }),
@@ -399,6 +400,7 @@ function Journey:fightExplain(step, choice, verdict)
     end
     local more = #rest > 0 and table.concat(rest, "\n")
     local ok = choice == q.answer
+    self.pending_lookup = (src.q or "") .. " " .. table.concat(src.options or {}, " ") -- hold: look up its words
     self:render(self.fight.challenge and "Thử thách ngày" or step.warm and "Khởi động" or "Đánh boss mẫu câu", self.fight.p.name,
         function() self:quitFight() end, {
             self:card({

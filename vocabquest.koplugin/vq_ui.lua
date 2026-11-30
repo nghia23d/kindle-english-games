@@ -295,6 +295,7 @@ end
 
 -- Swap the whole screen; `bottom` is pinned to the bottom edge. Returns the free height (< 0: overflow).
 function Journey:render(title, subtitle, back, children, bottom, refresh)
+    self.lookup_text, self.pending_lookup = self.pending_lookup, nil
     local page = vgroup({
         FrameContainer:new{ bordersize = 0, padding = 0, margin = 0, background = Blitbuffer.COLOR_WHITE, -- title stays on plain white
             TitleBar:new{

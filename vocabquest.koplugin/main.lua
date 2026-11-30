@@ -30,6 +30,8 @@ function Journey:init()
     if Device:hasKeys() then
         self.key_events.Close = { { Device.input.group.Back } }
     end
+    self.ges_events = self.ges_events or {} -- hold anywhere: look up a word of the screen (vq_lookup.lua)
+    self.ges_events.HoldLookup = { C.GestureRange:new{ ges = "hold", range = self.dimen } }
     self.store = LuaSettings:open(DataStorage:getSettingsDir() .. "/vocabquest.lua")
     self.st = self.store:readSetting("state") or L.fresh()
     for k, v in pairs(L.fresh()) do -- fields added by later versions
@@ -49,8 +51,11 @@ function Journey:init()
         built.CH = ok_c and CH or {}
         local ok_r, R = pcall(require, "vq_reading") -- Luyện đọc passages (optional)
         built.R = ok_r and R or {}
+        local ok_m, MK = pcall(require, "vq_mock") -- Đề thi thử (optional)
+        built.MK = ok_m and MK or {}
     end
     self.maps, self.idx, self.all, self.G, self.CH, self.R = built[1], built[2], built[3], built.G, built.CH, built.R
+    self.MK = built.MK
     L.migrate(self.st, self.maps, self:today())
     self.ach_list = L.achievements(Data, self.maps)
     -- a word missing from the data (renamed or dropped by an update) is put aside, not deleted: it would stay due
@@ -147,6 +152,8 @@ require("vq_run")
 require("vq_pages")
 require("vq_patterns")
 require("vq_read")
+require("vq_lookup")
+require("vq_mockui")
 
 ---- plugin -------------------------------------------------------------------------------------------------------
 

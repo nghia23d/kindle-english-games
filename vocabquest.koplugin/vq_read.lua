@@ -64,7 +64,12 @@ function Journey:showReading(page)
     local read = 0
     for _ in pairs(done) do read = read + 1 end
     local function go(label, p) return { text = label, font_size = 19, callback = function() if p ~= page then self:showReading(p) end end } end
+    local top = {}
+    if #(self.MK or {}) > 0 then -- Bài luyện | Đề thi thử
+        top = { self:tabs({ { text = "Bài luyện", active = true, callback = function() end }, { text = "Đề thi thử", callback = function() self:showMocks() end } }, 46, 17) }
+    end
     self:render("Luyện đọc", string.format("Đã đọc %d/%d bài  ·  trang %d/%d", read, #list, page, pages), function() self:showHome() end, {
+        top[1] or self:gap(0),
         self:card({ self:text("Bài ngắn kiểu IELTS/TOEFL: đọc lướt tìm ý, tìm chi tiết, đoán nghĩa từ. Mỗi bài 5 câu, câu nào cũng có "
             .. "giải thích và dẫn chứng; cuối bài có bản dịch.", 16, { color = GRAY }) }),
         self:list(rows, 64),
@@ -103,6 +108,7 @@ function Journey:readPassage(back)
             back and { text = "‹  Quay lại câu hỏi", font_size = 19, primary = true, callback = self:unlocked(function() self:readQuestion() end) }
                 or { text = "Làm câu hỏi  ›", font_size = 20, primary = true, callback = self:unlocked(function() self:readQuestion(1) end) },
         }, 2, 60)
+        self.pending_lookup = r.title .. " " .. table.concat(r.paras, " ") -- hold: look up its words
         return self:render("Luyện đọc", back and string.format("Câu %d/%d", f.i, #r.qs) or "Đọc kỹ rồi làm 5 câu hỏi",
             function() self:quitReading() end, { self:card(body) }, bottom)
     end
@@ -144,6 +150,7 @@ function Journey:readQuestion(i)
         rows[n] = { text = labels[n], align = not tfng and "left" or nil, font_size = per_row == 1 and 18 or (tfng and 19 or fsizes[n]),
             font_bold = tfng, callback = self:unlocked(function() self:readAnswer(n) end) }
     end
+    self.pending_lookup = q.q .. " " .. table.concat(q.options, " ") -- hold: look up its words
     self:render("Luyện đọc", f.r.title, function() self:quitReading() end, {
         self:card({ head, self:gap(10), self:text(q.q, #q.q > 160 and 20 or 22, { serif = true }) }),
     }, self:buttons(rows, per_row, per_row == 1 and 64 or 78))
@@ -187,6 +194,7 @@ function Journey:readExplain(n)
         end
         table.insert(body, self:gap(g))
         table.insert(body, self:sections(why .. ((q.more or "") ~= "" and ("\n" .. q.more) or ""), size))
+        self.pending_lookup = q.q .. " " .. (q.evidence or "") .. " " .. table.concat(q.options, " ") -- hold: look up its words
         return self:render("Luyện đọc", string.format("Câu %d/%d", f.i, #f.r.qs), function() self:quitReading() end, { self:card(body) },
             self:buttons({
                 { text = "Xem bài đọc", font_size = 19, callback = self:unlocked(function() self:readPassage(true) end) },
@@ -230,6 +238,7 @@ function Journey:readTranslation()
             table.insert(body, self:gap(10))
             table.insert(body, self:rich(string.format("*%s*   %s", string.char(64 + k), vi), size))
         end
+        self.pending_lookup = table.concat(r.paras, " ") -- hold: look up its words
         return self:render("Bản dịch", r.title, function() self:finishReading() end, { self:card(body) },
             self:buttons({ { text = "‹  Quay lại kết quả", font_size = 19, callback = self:unlocked(function() self:finishReading() end) } }, 1, 58))
     end
