@@ -497,7 +497,8 @@ local function word_options(card, dest, all, rng)
 end
 
 -- Better wrong options, when the plugin ships them (vq_cloze.lua): { [headword] = { c1 = { 3 options for cz },
--- c2 = { 3 options for ex2 with its bold word blanked }, near = { headwords }, g = { [option] = Vietnamese gloss } } }.
+-- c2 = { 3 options for ex2 with its bold word blanked }, near = { headwords }, g = { [option] = Vietnamese gloss },
+-- x = { more sentences with the word: { en, vi, o = { 3 wrong options } } } } }.
 -- near becomes the cards themselves (card.near); g becomes card.og, read by the feedback's "Các đáp án khác" line.
 function L.use_cloze(all, cloze)
     local by = {}
@@ -506,6 +507,7 @@ function L.use_cloze(all, cloze)
         local d = cloze[c.w]
         if d then
             c.cz_o, c.ex2_o, c.og = d.c1 or c.cz_o, d.c2, d.g
+            c.xs = d.x -- more sentences: { en (word in *bold*), vi, o = { 3 wrong options } }, so reviews vary
             if d.near then
                 c.near = {}
                 for _, w in ipairs(d.near) do if by[w] then c.near[#c.near + 1] = by[w] end end
@@ -519,21 +521,33 @@ end
 -- "vi2en" (the Vietnamese meaning: pick the English word), "cloze2" (fill the blank of ex2, its bold word removed),
 -- "cloze" (fill the blank of cz, English only: the translation comes after), "cloze_vi" (the same with the translation
 -- shown, kept for old saved steps), "recall" (ex2 with the word in bold, no options: say whether you remember it).
--- Returns { kind, card, text, hint, options, answer }.
-function L.question(card, kind, dest, all, rng)
+-- "meaning" and "cloze" take their sentence at random from the card's own one and its extra ones (card.xs), so a word
+-- is not always met in the same sentence; pick (tests) chooses it: 1 = the card's own, 2.. = card.xs[pick - 1].
+-- Returns { kind, card, text, hint, options, answer, x (the extra sentence used, if any) }.
+function L.question(card, kind, dest, all, rng, pick)
     rng = rng or math.random
     local q = { kind = kind, card = card }
+    if (kind == "meaning" or kind == "cloze") and card.xs then
+        local i = pick or rng(#card.xs + 1)
+        q.x = card.xs[i - 1]
+    end
     if kind == "recall" then
         q.text = card.ex2
         return q
     end
     local opts
     if kind == "new" or kind == "meaning" or kind == "meaning1" then
-        q.text = kind == "meaning" and card.ex2 or card.ex
+        q.text = q.x and q.x.en or (kind == "meaning" and card.ex2 or card.ex)
         opts, q.src = meaning_options(card, dest, all, rng) -- src: meaning -> its English word
     elseif kind == "vi2en" then
         q.text = card.vi
         opts = word_options(card, dest, all, rng)
+    elseif q.x then
+        local answer = q.x.en:match("%*(.-)%*")
+        q.text = q.x.en:gsub("%*(.-)%*", "___", 1)
+        if q.x.aa then q.text = q.text:gsub("%f[%a]([Aa])n? ___", "%1/an ___", 1) end -- the article would give the answer away
+        q.blank = answer
+        opts = { answer, q.x.o[1], q.x.o[2], q.x.o[3] }
     elseif kind == "cloze2" and card.ex2_o then
         local answer = card.ex2:match("%*(.-)%*")
         q.text = card.ex2:gsub("%*(.-)%*", "___", 1)

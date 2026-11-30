@@ -491,7 +491,8 @@ function Home:render()
     local page = vgroup({ FrameContainer:new{ bordersize = 0, padding = 0, padding_left = self.m, padding_right = self.m, body },
         VerticalSpan:new{ width = math.max(0, free) }, nav })
     self[1] = FrameContainer:new{ width = self.w, height = self.h, padding = 0, bordersize = 0, background = WHITE, page }
-    if self.shown then UIManager:setDirty(self, "ui") end
+    self.redraws = (self.redraws or 0) + 1 -- book covers ghost on e-ink: a flashing refresh every 5th redraw clears them
+    if self.shown then UIManager:setDirty(self, self.redraws % 5 == 0 and "flashui" or "ui") end
     self.free = free
     return free
 end

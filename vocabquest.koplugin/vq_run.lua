@@ -179,6 +179,7 @@ end
 
 -- The sentence of a question with the answer in bold, and its translation.
 local function filled(q)
+    if q.x then return q.x.en, q.x.vi end
     if q.kind == "new" or q.kind == "meaning1" then return q.card.ex, q.card.ex_vi end
     if q.kind == "meaning" or q.kind == "recall" then return q.card.ex2, q.card.ex2_vi end
     if q.kind == "vi2en" or q.kind == "cloze2" then return q.card.ex2, q.card.ex2_vi end

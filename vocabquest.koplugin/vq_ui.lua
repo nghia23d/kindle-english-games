@@ -306,7 +306,8 @@ function Journey:render(title, subtitle, back, children, bottom, refresh)
         width = self.w, height = self.h, padding = 0, bordersize = 0, background = Blitbuffer.COLOR_WHITE,
         page,
     }
-    if self.ready then UIManager:setDirty(self, refresh or "ui") end
+    refresh = refresh or self:maybeFlash() or "ui" -- every screen counts, so ghosts never pile up (user, 30/11)
+    if self.ready then UIManager:setDirty(self, refresh) end
     self.since_flash = refresh == "flashui" and 0 or (self.since_flash or 0) + 1
     if not self.gc_pending then -- old screens hold text bitmaps that Lua's GC doesn't count: collect them, but a second
         self.gc_pending = true    -- later, once the new screen is drawn (a task run now would delay the repaint)
@@ -315,9 +316,10 @@ function Journey:render(title, subtitle, back, children, bottom, refresh)
     return free
 end
 
--- e-ink: a flashing refresh clears ghosting, but flashing every screen tires the eyes: every 6th screen of a run.
+-- e-ink: a flashing refresh clears ghosting (faded old pictures, grey text where a black button was), but flashing every
+-- screen tires the eyes: every 5th screen, in every part of the game.
 function Journey:maybeFlash()
-    return (self.since_flash or 0) >= 6 and "flashui" or nil
+    return (self.since_flash or 0) >= 4 and "flashui" or nil
 end
 
 -- Numbers side by side in one soft card, thin lines between them: { { big, label }, ... }
