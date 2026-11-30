@@ -101,7 +101,7 @@ function Home:init()
     self.dimen = Geom:new{ x = 0, y = 0, w = self.w, h = self.h }
     self.ges_events = { Swipe = { GestureRange:new{ ges = "swipe", range = function() return self.dimen end } } }
     if Device:hasKeys() then self.key_events = { Close = { { Device.input.group.Back } } } end
-    self.tab, self.filter, self.page, self.asked = self.tab or "home", "all", 1, {}
+    self.tab, self.filter, self.page, self.asked, self.asked_big = self.tab or "home", "all", 1, {}, self.asked_big or {}
     self:load()
     self:render()
     self.shown = true -- from now on a render repaints the screen
@@ -285,6 +285,10 @@ function Home:reading(h)
     local cw = math.min(math.floor(self.cw * 0.55), math.floor(h * 2 / 3))
     local ch = math.min(h, math.floor(cw * 3 / 2))
     local cover = self:cover(b, cw, ch, true)
+    if Lib.cover_too_small(b, cw, ch) and not self.asked_big[b.path] then -- a small cached thumbnail: read it again, big
+        self.asked_big[b.path] = true
+        self:fetchCovers({ b.path }, cw, ch)
+    end
     local tw = self.cw - cover:getSize().w - px(24)
     local top = vgroup({ self:para(b.title, TITLE, tw, { serif = "serif", lines = 4 }), vgap(4),
         b.authors and self:para(b.authors, BODY, tw, { color = MUTED, lines = 2 }) or vgap(0) })
@@ -378,6 +382,18 @@ function Home:row(p, h)
         LeftContainer:new{ dimen = Geom:new{ w = self.cw, h = h }, inner } }
 end
 
+-- One book of the cover grid (30/11: "ảnh to và rõ ràng hơn"): the cover, its title, how far it is read.
+function Home:gridCell(p, w, ch)
+    local b = Lib.book(p, true)
+    if not b.known and not b.cover and not self.asked[p] then self.missing[#self.missing + 1] = p end
+    local parts = { CenterContainer:new{ dimen = Geom:new{ w = w, h = ch }, self:cover(b, w, ch, w >= px(150)) }, vgap(6),
+        self:para(b.title, SMALL, w, { serif = "serif", lines = 1 }), vgap(2),
+        self:text(self:status(b):gsub("^Đang đọc  ·  ", "Đang đọc "), SMALL, { color = MUTED }) }
+    if b.status and b.status ~= "complete" then parts[#parts + 1] = vgap(4); parts[#parts + 1] = self:bar(b.percent, w) end
+    return Tap:new{ callback = function() self:openBook(p) end, name = "book:" .. p,
+        LeftContainer:new{ dimen = Geom:new{ w = w, h = ch + self.grid_text_h }, vgroup(parts) } }
+end
+
 function Home:pager(n)
     local pages = math.max(1, math.ceil(n / self.per_page))
     if pages <= 1 then return nil end
@@ -394,10 +410,23 @@ function Home:libraryTab(avail)
     if self.query or #self:allBooks() > 0 then -- no filters over an empty library
         top = vgroup({ top, self:fullRow(self:filters()), vgap(8) })
     end
-    -- rows share the space between the filters and the pager (kept free on every page, so rows never change height)
+    -- a grid of covers between the filters and the pager (kept free on every page, so the grid never moves): 3 a row
+    -- when two rows of them fit, else 4 smaller ones
     local space = avail - top:getSize().h - (px(44) + px(16))
-    self.per_page = math.max(3, math.min(6, math.floor(space / px(96))))
-    local row_h = math.floor(space / self.per_page) - Size.line.thin
+    local gap = px(16)
+    self.grid_text_h = self:para("Ag", SMALL, self.cw, { serif = "serif", lines = 1 }):getSize().h + px(6) + px(2)
+        + self:text("Ag", SMALL):getSize().h + px(4) + px(8)
+    -- two rows of covers; 3 a row when they still look like books (at least 1.25 times as tall as wide), else 4
+    local rows_n = 2
+    local fit = math.floor((space - gap) / 2) - self.grid_text_h
+    if fit < px(110) then rows_n, fit = 1, space - self.grid_text_h end
+    local cols, cw, ch
+    for c = 3, 4 do
+        cols, cw = c, math.floor((self.cw - (c - 1) * gap) / c)
+        ch = math.min(fit, math.floor(cw * 3 / 2))
+        if ch >= cw * 1.25 then break end
+    end
+    self.per_page = cols * rows_n
     local list = self:list()
     local pages = math.max(1, math.ceil(#list / self.per_page))
     self.page = math.max(1, math.min(self.page, pages))
@@ -414,11 +443,19 @@ function Home:libraryTab(avail)
         return vgroup(parts)
     end
     local first = (self.page - 1) * self.per_page
-    for i = first + 1, math.min(#list, first + self.per_page) do
-        parts[#parts + 1] = self:row(list[i], row_h)
-        parts[#parts + 1] = self:rule()
+    for r = 0, rows_n - 1 do
+        local row = {}
+        for c = 1, cols do
+            local i = first + r * cols + c
+            if not list[i] then break end
+            if c > 1 then row[#row + 1] = hgap(16) end
+            row[#row + 1] = self:gridCell(list[i], cw, ch)
+        end
+        if #row == 0 then break end
+        if r > 0 then parts[#parts + 1] = vgap(16) end
+        parts[#parts + 1] = hgroup(row, "top") -- cells differ in height (a progress bar or not): tops in line
     end
-    self:fetchCovers(self.missing, px(48), px(72))
+    self:fetchCovers(self.missing, self:bigCover()) -- read once, as big as the "Đang đọc" cover: sharp in both places
     local body = vgroup(parts)
     local pager = self:pager(#list)
     if not pager then return body end
@@ -584,7 +621,12 @@ function Home:whenBackOnTop()
 end
 
 -- Covers coverbrowser hasn't read yet: read them in the background, then show them (each book is asked once).
-function Home:fetchCovers(paths, w, h)
+function Home:bigCover()
+    local cw = math.floor(self.cw * 0.55)
+    return cw, math.floor(cw * 3 / 2)
+end
+
+function Home:fetchCovers(paths, w, h) -- a new extraction replaces a too small thumbnail (INSERT OR REPLACE)
     if #paths == 0 or not UIManager.getTopmostVisibleWidget then return end
     for _, p in ipairs(paths) do self.asked[p] = true end
     if not Lib.fetch_covers(paths, w, h) then return end

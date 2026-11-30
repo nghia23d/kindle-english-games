@@ -144,62 +144,57 @@ function Journey:showNotebook(page, tab)
     elseif tab == "weak" then
         table.sort(list, function(a, b) if a.s.x ~= b.s.x then return a.s.x > b.s.x end return a.s.b < b.s.b end)
     end
-    local per = 6 -- with two rows of tabs and two of page buttons (« 10 jumps 10 pages)
-    local pages = math.max(1, math.ceil(#list / per))
-    local face, max_w = Font:getFace("cfont", 19), self.card_w - 2 * Size.border.thin - px(32)
-    page = math.max(1, math.min(page or 1, pages))
-    local rows = {}
-    for i = (page - 1) * per + 1, math.min(#list, page * per) do
-        local e = list[i]
-        local dots = string.rep("●", e.s.b) .. string.rep("○", #L.INTERVALS - e.s.b)
-        local vi = e.c.vi
-        local function row() return string.format("%s   %s — %s", dots, e.c.w, vi) end -- measured in bold: a little room spare
-        local function too_long() return TextWidget:new{ text = row(), face = face, bold = true }:getSize().w > max_w end
-        if too_long() then -- one line: the first sense, then cut letter by letter with "…"
-            local base = (vi:match("^[^;,]+") or vi):gsub("%s+$", "")
-            vi = base
-            while too_long() and #base > 1 do
-                base = base:gsub("[\1-\127\194-\244][\128-\191]*$", ""):gsub("[%s,;]+$", "")
-                vi = base .. "…"
-            end
-        end
-        table.insert(rows, { text = string.format("%s   *%s* — %s", dots, e.c.w, vi), rich = true, font_size = 19,
-            callback = function() self:showCard(e.c, { notebook = { page = page, tab = tab } }) end })
-    end
-    if #rows == 0 then
-        table.insert(rows, (f.topic or f.q) and { text = "Không có từ nào khớp. Chạm để bỏ lọc.", font_size = 19,
-                callback = function() f.topic, f.q = nil, nil; self:showNotebook(1, tab) end }
-            or { text = "Chưa có từ nào bạn hay quên. Giỏi lắm!", font_size = 19, callback = function() end })
-    end
-    -- Từ vựng | Mẫu câu as tabs, then the two filters (✓ when set); below, which words: all, new, often missed
-    local top = self:buttons({
-        { text = "Từ vựng", primary = true, font_size = 17, callback = function() self:showNotebook(1, tab) end },
-        { text = "Mẫu câu", plain = true, font_bold = false, font_size = 17, callback = function() self:showPatterns() end },
-        { text = f.topic and "Chủ đề ✓" or "Chủ đề", font_size = 17, font_bold = f.topic and true or false, callback = function() self:showTopics(1) end },
-        { text = f.q and "Tìm ✓" or "Tìm từ", font_size = 17, font_bold = f.q and true or false, callback = function() self:askSearch() end },
-    }, 4, 48, { gap = px(6) })
-    local tabs = self:tabs({
-        { text = "Tất cả", active = tab == "all", callback = function() self:showNotebook(1, "all") end },
-        { text = "Mới học", active = tab == "new", callback = function() self:showNotebook(1, "new") end },
-        { text = "Hay quên", active = tab == "weak", callback = function() self:showNotebook(1, "weak") end },
-    }, 44, 16)
-    local function go(label, p) -- every button keeps its place; one that can't go anywhere does nothing
-        return { text = label, font_size = 19, callback = function() if p ~= page then self:showNotebook(p, tab) end end }
-    end
-    local nav = { go("«  10", math.max(1, page - 10)), go("‹  Trước", math.max(1, page - 1)), go("Sau  ›", math.min(pages, page + 1)),
-        go("10  »", math.min(pages, page + 10)) }
-    if f.topic or f.q then -- one tap clears the topic and the search
-        table.insert(nav, { text = "✕  Bỏ lọc", font_size = 19, callback = function() f.topic, f.q = nil, nil; self:showNotebook(1, tab) end })
-    end
-    table.insert(nav, { text = "Về trang chính", font_size = 19, callback = function() self:showHome() end })
-    local sub = { string.format("Trang %d/%d", page, pages) }
-    if f.topic then table.insert(sub, f.topic) end
-    if f.q then table.insert(sub, "“" .. f.q .. "”") end
-    if #sub == 1 then table.insert(sub, "● = mức nhớ, 5 ● là đã thuộc") end
+    -- Layout (30/11, "khó xài"): Từ vựng | Mẫu câu, then which words; one row per word (serif word, its meaning in gray,
+    -- how well it is known on the right); the actions and the pages at the bottom, the page number in the subtitle.
     local learned, mastered = L.totals(self.st)
-    self:render(string.format("Sổ tay  ·  %d từ  ·  %d từ đã thuộc", learned, mastered), table.concat(sub, "  ·  "),
-        function() self:showHome() end, { top, tabs, self:list(rows, 58) },
-        self:buttons(nav, 4, 52))
+    local function screen(per)
+        local pages = math.max(1, math.ceil(#list / per))
+        local pg = math.max(1, math.min(page or 1, pages))
+        local rows = {}
+        for i = (pg - 1) * per + 1, math.min(#list, pg * per) do
+            local e = list[i]
+            local right = tab == "weak" and string.format("sai %d lần", e.s.x)
+                or e.s.b >= L.MASTERED and "✓ đã thuộc" or string.format("nhớ %d/%d", e.s.b, #L.INTERVALS)
+            table.insert(rows, { title = e.c.w, text = e.c.w, sub = e.c.vi, right = right,
+                callback = function() self:showCard(e.c, { notebook = { page = pg, tab = tab } }) end })
+        end
+        if #rows == 0 then
+            table.insert(rows, (f.topic or f.q) and { text = "Không có từ nào khớp. Chạm để bỏ lọc.", font_size = 19,
+                    callback = function() f.topic, f.q = nil, nil; self:showNotebook(1, tab) end }
+                or { text = "Chưa có từ nào bạn hay quên. Giỏi lắm!", font_size = 19, callback = function() end })
+        end
+        local body = {
+            self:tabs({
+                { text = "Từ vựng", active = true, callback = function() self:showNotebook(1, tab) end },
+                { text = "Mẫu câu", callback = function() self:showPatterns() end },
+            }, 46, 17),
+            self:tabs({
+                { text = "Tất cả", active = tab == "all", callback = function() self:showNotebook(1, "all") end },
+                { text = "Mới học", active = tab == "new", callback = function() self:showNotebook(1, "new") end },
+                { text = "Hay quên", active = tab == "weak", callback = function() self:showNotebook(1, "weak") end },
+            }, 42, 16),
+        }
+        if f.topic or f.q then -- what the list is filtered by, and one tap to clear it
+            local what = {}
+            if f.topic then table.insert(what, f.topic) end
+            if f.q then table.insert(what, "“" .. f.q .. "”") end
+            table.insert(body, self:buttons({ { text = "✕  Bỏ lọc:  " .. table.concat(what, "  ·  "), plain = true, font_size = 16,
+                font_bold = false, callback = function() f.topic, f.q = nil, nil; self:showNotebook(1, tab) end } }, 1, 40))
+        end
+        table.insert(body, self:list(rows, 64))
+        local function go(label, p) -- a page button that can't go anywhere does nothing
+            return { text = label, font_size = 19, callback = function() if p ~= pg then self:showNotebook(p, tab) end end,
+                hold_callback = function() self:showNotebook(label:find("‹") and math.max(1, pg - 10) or math.min(pages, pg + 10), tab) end }
+        end
+        return self:render("Sổ tay", string.format("%d từ đã học  ·  %d từ đã thuộc  ·  trang %d/%d", learned, mastered, pg, pages),
+            function() self:showHome() end, body,
+            self:buttons({
+                { text = f.topic and "Chủ đề ✓" or "Chủ đề", font_size = 18, font_bold = f.topic and true or false, callback = function() self:showTopics(1) end },
+                { text = f.q and "Tìm ✓" or "Tìm từ", font_size = 18, font_bold = f.q and true or false, callback = function() self:askSearch() end },
+                go("‹  Trước", math.max(1, pg - 1)), go("Sau  ›", math.min(pages, pg + 1)),
+            }, 4, 56))
+    end
+    for per = 10, 4, -1 do if screen(per) >= 0 then break end end -- as many rows as the screen holds
 end
 
 -- The topics that have learned words, with how many: pick one to see only its words (or all of them again).

@@ -180,7 +180,7 @@ function Journey:buttons(entries, per_row, height, opts)
             local dark = b.primary or (opts.invert and b.primary ~= false)
             local border = (dark or b.plain) and 0 or Size.border.thin
             local btn = Button:new{
-                text = b.text, callback = b.callback, enabled = b.enabled, show_parent = self,
+                text = b.text, callback = b.callback, hold_callback = b.hold_callback, enabled = b.enabled, show_parent = self,
                 width = b.width or w, height = total - 2 * (pad + border), padding = pad,
                 padding_h = b.align == "left" and px(14) or px(6), align = b.align,
                 bordersize = border, radius = b.align == "left" and px(12) or math.floor(total / 2),
@@ -206,7 +206,21 @@ function Journey:list(entries, height, size)
     local rows = {}
     for i, b in ipairs(entries) do
         if i > 1 then table.insert(box, LineWidget:new{ dimen = Geom:new{ w = inner, h = Size.line.thin }, background = LINE }) end
-        if b.rich then -- a row with *bold* words: a tap area (KOReader's buttons have one font weight)
+        if b.title then -- a two-line row (DESIGN.md lists): serif title, gray line under it, status on the right, ›
+            local right = {}
+            if b.right then right = { TextWidget:new{ text = b.right, face = Font:getFace("cfont", 16), fgcolor = GRAY }, HorizontalSpan:new{ width = px(12) } } end
+            local chev = TextWidget:new{ text = "›", face = Font:getFace("cfont", 24), fgcolor = GRAY }
+            local rw = chev:getSize().w + (right[1] and right[1]:getSize().w + px(12) or 0)
+            local lw = inner - px(32) - rw - px(12)
+            local left = VerticalGroup:new{ align = "left",
+                TextWidget:new{ text = b.title, face = serif(b.title_size or 20, true), max_width = lw } }
+            if b.sub then table.insert(left, TextWidget:new{ text = b.sub, face = Font:getFace("cfont", 15), fgcolor = GRAY, max_width = lw }) end
+            local line = hgroup({ HorizontalSpan:new{ width = px(16) }, left, HorizontalSpan:new{ width = lw - left:getSize().w + px(12) } })
+            for _, w in ipairs(right) do table.insert(line, w) end
+            table.insert(line, chev)
+            line:resetLayout()
+            table.insert(box, Tap:new{ callback = b.callback, LeftContainer:new{ dimen = Geom:new{ w = inner, h = h }, line } })
+        elseif b.rich then -- a row with *bold* words: a tap area (KOReader's buttons have one font weight)
             table.insert(box, Tap:new{ callback = b.callback, LeftContainer:new{ dimen = Geom:new{ w = inner, h = h },
                 hgroup({ HorizontalSpan:new{ width = px(16) }, self:rich(b.text, b.font_size or size or 19, inner - px(32)) }) } })
         else

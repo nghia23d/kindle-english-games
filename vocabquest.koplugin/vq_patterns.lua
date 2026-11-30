@@ -22,41 +22,45 @@ local kind_label = C.kind_label
 
 -- Sổ tay, section MẪU CÂU: every pattern in journey order, with its stars, or the chặng that opens it.
 function Journey:showPatterns(page)
+    -- One row per pattern (30/11, "khó xài"): its Vietnamese name in serif, the level and English name in gray, where it
+    -- stands on the right (stars once won, "mới", "khóa" until its chặng); the page number in the subtitle.
     local G, g = self.G or {}, self.st.grammar or {}
     local today = L.day()
-    local per = 7
-    local pages = math.max(1, math.ceil(#G / per))
-    page = math.max(1, math.min(page or 1, pages))
-    local rows = {}
-    for i = (page - 1) * per + 1, math.min(#G, page * per) do
-        local p = G[i]
-        local s = g[p.id] or {}
-        local open = L.pattern_open(self.st, self.maps, p)
-        local text
-        if not open then
-            text = string.format("○   %s  ·  mở sau chặng %d", p.name, p.after)
-        elseif (s.stars or 0) > 0 then
-            text = string.format("%s   %s%s", stars(s.stars), p.name, s.d and s.d <= today and "  ·  đến hạn ôn" or "")
-        else
-            text = string.format("●   %s  ·  %s", p.name, (s.tries or 0) > 0 and "đánh lại" or "mới")
-        end
-        table.insert(rows, { text = text, font_size = 19, font_bold = false, callback = function()
-            if open then return self:showLesson(p) end
-            UIManager:show(InfoMessage:new{ text = string.format("Thắng boss chặng %d để mở mẫu câu này nhé!", p.after), timeout = 3 })
-        end })
-    end
-    if #rows == 0 then table.insert(rows, { text = "Chưa có mẫu câu nào.", font_size = 19, callback = function() end }) end
-    local top = self:tabs({
-        { text = "Từ vựng", callback = function() self:showNotebook(1) end },
-        { text = "Mẫu câu", active = true, callback = function() self:showPatterns(page) end },
-    })
-    local function go(label, p) return { text = label, font_size = 19, callback = function() if p ~= page then self:showPatterns(p) end end } end
     local won = 0
     for _, p in ipairs(G) do if ((g[p.id] or {}).stars or 0) > 0 then won = won + 1 end end
-    self:render(string.format("Sổ tay  ·  Mẫu câu đã thắng: %d/%d", won, #G), string.format("Trang %d/%d  ·  bạn đang ở chặng %d  ·  cứ 6 chặng mở 1 mẫu mới", page, pages, L.current(self.st, self.maps)),
-        function() self:showHome() end, { top, self:list(rows, 60) },
-        self:buttons({ go("‹  Trước", math.max(1, page - 1)), go("Sau  ›", math.min(pages, page + 1)),
-            { text = "Trang chính", font_size = 19, callback = function() self:showHome() end } }, 3, 56))
+    local function screen(per)
+        local pages = math.max(1, math.ceil(#G / per))
+        local pg = math.max(1, math.min(page or 1, pages))
+        local rows = {}
+        for i = (pg - 1) * per + 1, math.min(#G, pg * per) do
+            local p = G[i]
+            local s = g[p.id] or {}
+            local open = L.pattern_open(self.st, self.maps, p)
+            local sub, right = p.level .. "  ·  " .. p.name_en, nil
+            if not open then
+                sub, right = string.format("%s  ·  mở sau chặng %d", p.level, p.after), "khóa"
+            elseif (s.stars or 0) > 0 then
+                right = stars(s.stars)
+                if s.d and s.d <= today then sub = sub .. "  ·  đến hạn ôn" end
+            else
+                right = (s.tries or 0) > 0 and "đánh lại" or "mới"
+            end
+            table.insert(rows, { title = p.name, text = p.name, sub = sub, right = right, callback = function()
+                if open then return self:showLesson(p) end
+                UIManager:show(InfoMessage:new{ text = string.format("Thắng boss chặng %d để mở mẫu câu này nhé!", p.after), timeout = 3 })
+            end })
+        end
+        if #rows == 0 then table.insert(rows, { text = "Chưa có mẫu câu nào.", font_size = 19, callback = function() end }) end
+        local top = self:tabs({
+            { text = "Từ vựng", callback = function() self:showNotebook(1) end },
+            { text = "Mẫu câu", active = true, callback = function() self:showPatterns(pg) end },
+        }, 46, 17)
+        local function go(label, p) return { text = label, font_size = 19, callback = function() if p ~= pg then self:showPatterns(p) end end } end
+        return self:render("Sổ tay", string.format("Mẫu câu  ·  đã thắng %d/%d  ·  trang %d/%d", won, #G, pg, pages),
+            function() self:showHome() end, { top, self:list(rows, 58) },
+            pages > 1 and self:buttons({ go("‹  Trước", math.max(1, pg - 1)), go("Sau  ›", math.min(pages, pg + 1)) }, 2, 56) or nil)
+    end
+    for per = 10, 4, -1 do if screen(per) >= 0 then break end end
 end
 
 -- The lesson: formula, when to use it, three examples, the usual mistake; then the warm-up (or, for a refight or after

@@ -172,6 +172,7 @@ function M.book(path, with_cover)
             if type(bi.authors) == "string" and bi.authors ~= "" then b.authors = bi.authors:gsub("\n", ", ") end
             if with_cover and bi.has_cover and not bi.ignore_cover then b.cover = bi.cover_bb end
             b.known = bi.cover_fetched == "Y"
+            b.bi = bi
         end
     end
     local ok, BL = pcall(require, "ui/widget/booklist")
@@ -190,6 +191,15 @@ function M.book(path, with_cover)
         end
     end
     return b
+end
+
+-- Is the cached cover smaller than w x h? (coverbrowser keeps one thumbnail per book, as big as its first request:
+-- a list's tiny one, scaled up for a big cover, looks blurred.)
+function M.cover_too_small(b, w, h)
+    local bim = M.bim()
+    if not (bim and b.cover and b.bi and bim.isCachedCoverInvalid) then return false end
+    local ok, bad = pcall(bim.isCachedCoverInvalid, b.bi, { max_cover_w = w, max_cover_h = h })
+    return ok and bad == true
 end
 
 -- Ask coverbrowser to read the covers of books it hasn't seen (in the background). Returns true if it started.
