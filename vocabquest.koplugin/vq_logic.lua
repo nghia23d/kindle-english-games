@@ -336,6 +336,19 @@ function L.build(data, themes)
             local words = themed[tp]
             local cut = math.ceil(#words / 2)
             local base = d.id .. "." .. d.topics[tp].id -- pictures: hero/<key>.png, else the topic's, else the place's
+            if d.topics[tp].id == "ielts" then -- the IELTS words (30/11): parts of about 20, the first half of them easier
+                local k = math.max(1, math.floor(#words / 20 + 0.5))
+                local parts = {}
+                for j = 1, k do parts[j] = slice(words, math.floor((j - 1) * #words / k) + 1, math.floor(j * #words / k)) end
+                spread(parts)
+                for j = 1, k do
+                    local t = d.topics[tp]
+                    add(j <= math.ceil(k / 2) and 1 or 2, { id = base .. "." .. j, key = base, base = base, dest = d, half = j <= math.ceil(k / 2) and 1 or 2,
+                        topic = { id = t.id, name = k > 1 and (t.name .. " " .. j) or t.name, name_up = k > 1 and (t.name_up .. " " .. j) or t.name_up },
+                        words = parts[j] })
+                end
+                goto next_topic
+            end
             local parts = spread({ slice(words, 1, cut), slice(words, cut + 1, #words) }) -- near-synonyms weeks apart
             for h = 1, 2 do
                 local part = parts[h]
@@ -344,6 +357,7 @@ function L.build(data, themes)
                         dest = d, topic = d.topics[tp], half = h, words = part })
                 end
             end
+            ::next_topic::
         end
         if not themes then -- no theme list: the place's everyday words in chặng of their own
             local k = #core > 0 and math.max(1, math.floor(#core / L.COMMON + 0.5)) or 0
@@ -1003,8 +1017,8 @@ L.REFIGHT = 5                      -- questions in a refight
 L.HEARTS = 3                       -- mistakes that lose a grammar fight
 
 -- A pattern opens once the chặng before it (its `after`) is passed; it never blocks the vocabulary path.
-function L.pattern_open(st, maps, p)
-    return L.current(st, maps) > p.after or st.passed[maps[#maps].id] ~= nil
+function L.pattern_open(st, maps, p) -- one already met stays open when new patterns move the schedule (30/11)
+    return L.current(st, maps) > p.after or st.passed[maps[#maps].id] ~= nil or (st.grammar or {})[p.id] ~= nil
 end
 
 -- The one pattern the home screen suggests: a refight that is due, else the first open pattern not won yet.

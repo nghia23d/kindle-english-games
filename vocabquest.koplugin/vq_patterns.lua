@@ -122,7 +122,7 @@ function Journey:showDeep(p, refight, page)
             for _, pr in ipairs(d.pairs or {}) do
                 table.insert(t, self:text("✓  " .. pr.ok, 17, { bold = true }))
                 table.insert(t, self:text("✗  " .. pr.bad, 16, { color = GRAY }))
-                table.insert(t, self:text(pr.note, 15, { color = GRAY }))
+                table.insert(t, self:rich(pr.note, 15, nil, { color = GRAY })) -- notes may mark words in *bold*
                 table.insert(t, self:gap(8))
             end
         end
