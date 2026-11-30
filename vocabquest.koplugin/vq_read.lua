@@ -166,28 +166,35 @@ function Journey:readExplain(n)
     local f = self.read
     local q = f.r.qs[f.i]
     local ok = n == q.answer
-    local body = {
-        self:verdict(ok and "✓  Đúng rồi!" or "✗  Chưa đúng",
-            not ok and ("Bạn chọn: " .. q.options[n] .. "   ·   Đáp án: " .. q.options[q.answer]) or ("Đáp án: " .. q.options[q.answer])),
-        self:gap(12), self:rule(), self:gap(12),
-        self:text(q.q, 18, { bold = true, serif = true }),
-    }
-    if q.evidence and q.evidence ~= "" then
-        table.insert(body, self:gap(10))
-        table.insert(body, FrameContainer:new{ bordersize = 0, radius = px(10), padding = px(10), background = Blitbuffer.COLOR_GRAY_E,
-            C.vgroup({ self:text("Dẫn chứng trong bài", 13, { bold = true, color = GRAY, width = self.inner_w - 2 * px(10), bg = Blitbuffer.COLOR_GRAY_E }), self:gap(2),
-                self:text("“" .. q.evidence .. "”", 17, { width = self.inner_w - 2 * px(10), serif = true, bg = Blitbuffer.COLOR_GRAY_E }) }) })
-    end
     local why = (q.explain or ""):gsub("\nDẫn chứng:[^\n]*", "")
-    table.insert(body, self:gap(12))
-    table.insert(body, self:sections(why .. ((q.more or "") ~= "" and ("\n" .. q.more) or ""), 17))
     local last = f.i >= #f.r.qs
-    self:render("Luyện đọc", string.format("Câu %d/%d", f.i, #f.r.qs), function() self:quitReading() end, { self:card(body) },
-        self:buttons({
-            { text = "Xem bài đọc", font_size = 19, callback = self:unlocked(function() self:readPassage(true) end) },
-            { text = last and "Xem kết quả  ›" or "Câu tiếp  ›", font_size = 20, primary = true,
-                callback = self:unlocked(function() self:readQuestion(f.i + 1) end) },
-        }, 2, 60))
+    local function screen(tight) -- a long one: 1 without the repeated question, 2 smaller text, 3 without the evidence (it is in the passage)
+        local size, g = tight >= 2 and 16 or 17, tight >= 2 and 8 or 12
+        local body = {
+            self:verdict(ok and "✓  Đúng rồi!" or "✗  Chưa đúng",
+                not ok and ("Bạn chọn: " .. q.options[n] .. "   ·   Đáp án: " .. q.options[q.answer]) or ("Đáp án: " .. q.options[q.answer])),
+            self:gap(g), self:rule(),
+        }
+        if tight < 1 then
+            table.insert(body, self:gap(g))
+            table.insert(body, self:text(q.q, 18, { bold = true, serif = true }))
+        end
+        if q.evidence and q.evidence ~= "" and tight < 3 then
+            table.insert(body, self:gap(10))
+            table.insert(body, FrameContainer:new{ bordersize = 0, radius = px(10), padding = px(10), background = Blitbuffer.COLOR_GRAY_E,
+                C.vgroup({ self:text("Dẫn chứng trong bài", 13, { bold = true, color = GRAY, width = self.inner_w - 2 * px(10), bg = Blitbuffer.COLOR_GRAY_E }), self:gap(2),
+                    self:text("“" .. q.evidence .. "”", size, { width = self.inner_w - 2 * px(10), serif = true, bg = Blitbuffer.COLOR_GRAY_E }) }) })
+        end
+        table.insert(body, self:gap(g))
+        table.insert(body, self:sections(why .. ((q.more or "") ~= "" and ("\n" .. q.more) or ""), size))
+        return self:render("Luyện đọc", string.format("Câu %d/%d", f.i, #f.r.qs), function() self:quitReading() end, { self:card(body) },
+            self:buttons({
+                { text = "Xem bài đọc", font_size = 19, callback = self:unlocked(function() self:readPassage(true) end) },
+                { text = last and "Xem kết quả  ›" or "Câu tiếp  ›", font_size = 20, primary = true,
+                    callback = self:unlocked(function() self:readQuestion(f.i + 1) end) },
+            }, 2, 60))
+    end
+    for tight = 0, 3 do if screen(tight) >= 0 then break end end
     self:lockTaps()
 end
 
