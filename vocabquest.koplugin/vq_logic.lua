@@ -74,6 +74,13 @@ end
 local function today_rec(st, today)
     -- a day number can step back once (the study day used to start at midnight, now at 4:00): that day goes on
     if st.today.day ~= today and not (type(st.today.day) == "number" and st.today.day > today) then
+        local o = st.today -- the finished day, kept 3 weeks for the weekly summary (1/12)
+        if type(o.day) == "number" and o.day >= 0 and ((o.learned or 0) + (o.reviewed or 0) > 0 or o.gram or o.chal or o.read) then
+            st.hist = st.hist or {}
+            table.insert(st.hist, { day = o.day, learned = o.learned or 0, reviewed = o.reviewed or 0, gram = o.gram and true or nil,
+                chal = o.chal, read = o.read and true or nil })
+            while #st.hist > 21 do table.remove(st.hist, 1) end
+        end
         st.today = { day = today, learned = 0, reviewed = 0, done = false }
     end
     st.today.reviewed = st.today.reviewed or 0
@@ -727,14 +734,19 @@ function L.review_plan(st, today, rng)
         shuffle(top, rng)
         for i = 1, math.min(#top, L.REVIEW_TOPUP - #words) do words[#words + 1] = top[i] end
     end
-    -- each word once; a weak one (box 1-2 or missed before), and half of the others, a second time in another kind,
-    -- at least 3 questions later; all in a random order (the user, 1/12: "cùng 1 từ 1-2 lần, random")
+    return L.asks(st, words, rng)
+end
+
+-- The questions for a list of words: each once; a weak one (box 1-2 or missed before), and half of the others (all of
+-- them with twice), a second time in another kind at least 3 questions later; in a random order (the user, 1/12:
+-- "cùng 1 từ 1-2 lần, random").
+function L.asks(st, words, rng, twice)
     local steps, again = {}, {}
     for _, w in ipairs(words) do
         local s = st.words[w]
         local kind = L.review_kind(s.b, rng, s.k)
         steps[#steps + 1] = { type = "q", w = w, kind = kind, think = L.think(s.b, kind, rng) }
-        if s.b <= 2 or s.x > 0 or rng(2) == 1 then
+        if twice or s.b <= 2 or s.x > 0 or rng(2) == 1 then
             local k2 = L.review_kind(s.b, rng, kind)
             if k2 == "recall" or k2 == kind then k2 = L.other_kind(kind) end
             again[#again + 1] = { type = "q", w = w, kind = k2, again = true }
@@ -748,6 +760,65 @@ function L.review_plan(st, today, rng)
         table.insert(steps, from + rng(#steps + 2 - from) - 1, a)
     end
     return steps
+end
+
+-- "Ôn các từ hay quên" (Sổ tay, 1/12): the words missed most and not yet mastered, each asked twice, at random.
+L.WEAK_SESSION = 15
+function L.weak_words(st)
+    local list = {}
+    for w, s in pairs(st.words) do if s.x > 0 and s.b < L.MASTERED then list[#list + 1] = w end end
+    table.sort(list, function(a, b)
+        local x, y = st.words[a], st.words[b]
+        if x.x ~= y.x then return x.x > y.x end
+        if x.b ~= y.b then return x.b < y.b end
+        return a < b
+    end)
+    return list
+end
+function L.weak_plan(st, rng)
+    local list, words = L.weak_words(st), {}
+    for i = 1, math.min(#list, L.WEAK_SESSION) do words[i] = list[i] end
+    return L.asks(st, words, rng or math.random, true)
+end
+
+-- The week of `day` (its Monday to `day`): days studied, new words, reviews, the 5 hardest words met, the patterns
+-- missed most. Weeks start on Monday (day 0 = Thursday 1 Jan 1970); a past Sunday gives that whole week.
+function L.week_of(day) return math.floor((day + 3) / 7) end
+function L.week(st, today, G)
+    local from = today - (today + 3) % 7
+    local days, reviewed = {}, 0
+    for _, h in ipairs(st.hist or {}) do
+        if h.day >= from and h.day <= today then days[h.day] = true; reviewed = reviewed + (h.reviewed or 0) end
+    end
+    local t = st.today
+    if t.day == today and ((t.learned or 0) + (t.reviewed or 0) > 0 or t.gram or t.chal) then
+        days[today] = true; reviewed = reviewed + (t.reviewed or 0)
+    end
+    local n_days = 0
+    for _ in pairs(days) do n_days = n_days + 1 end
+    local learned, hard, mastered = 0, {}, 0
+    for w, s in pairs(st.words) do
+        if (s.t or -1) >= from and s.t <= today then learned = learned + 1 end
+        if s.b >= L.MASTERED then mastered = mastered + 1 end
+        if s.x > 0 and (s.l or -1) >= from and s.l <= today then hard[#hard + 1] = w end
+    end
+    table.sort(hard, function(a, b)
+        local x, y = st.words[a], st.words[b]
+        if x.x ~= y.x then return x.x > y.x end
+        return a < b
+    end)
+    while #hard > 5 do table.remove(hard) end
+    local pats = {}
+    for _, p in ipairs(G or {}) do
+        local g = (st.grammar or {})[p.id]
+        local n = 0
+        for _ in pairs(g and g.miss or {}) do n = n + 1 end -- a set: question id -> true
+        if n > 0 then pats[#pats + 1] = { p = p, n = n } end
+    end
+    table.sort(pats, function(a, b) return a.n > b.n end)
+    while #pats > 2 do table.remove(pats) end
+    return { from = from, days = n_days, learned = learned, reviewed = reviewed, mastered = mastered, hard = hard,
+        patterns = pats, weak = #L.weak_words(st) }
 end
 
 -- After a failed test: the missed words again, their cards first, then each asked in another sentence than the test's.

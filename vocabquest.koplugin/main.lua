@@ -155,6 +155,7 @@ require("vq_patterns")
 require("vq_read")
 require("vq_lookup")
 require("vq_mockui")
+require("vq_week")
 
 ---- plugin -------------------------------------------------------------------------------------------------------
 
@@ -200,7 +201,9 @@ end
 function VocabQuest:onVocabQuestOpen()
     local j = Journey:new{ path = self.path }
     UIManager:show(j, "full")
-    if not j:welcome() then j:askGoal() end
+    if not j:welcome() then
+        if j:weekDue() then j:save(); j:showWeek(true) else j:askGoal() end -- a new week: the week before, once
+    end
     return true
 end
 

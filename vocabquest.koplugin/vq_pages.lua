@@ -108,7 +108,7 @@ function Journey:showAchievements(page)
     local nav = {}
     if page > 1 then table.insert(nav, { text = "‹  Trước", callback = function() self:showAchievements(page - 1) end }) end
     if page < pages then table.insert(nav, { text = "Sau  ›", callback = function() self:showAchievements(page + 1) end }) end
-    table.insert(nav, { text = "Về trang chính", callback = function() self:showHome() end })
+    table.insert(nav, { text = "Tổng kết tuần  ›", callback = function() self:showWeek() end })
     self:render(string.format("Thành tích  ·  %d/%d", got, #items), string.format("Trang %d/%d", page, pages),
         function() self:showHome() end, { self:card({ grid }, { pad = gpad, align = "center" }) },
         self:buttons(nav, #nav, 58))
@@ -181,6 +181,11 @@ function Journey:showNotebook(page, tab)
             if f.q then table.insert(what, "“" .. f.q .. "”") end
             table.insert(body, self:buttons({ { text = "✕  Bỏ lọc:  " .. table.concat(what, "  ·  "), plain = true, font_size = 16,
                 font_bold = false, callback = function() f.topic, f.q = nil, nil; self:showNotebook(1, tab) end } }, 1, 40))
+        end
+        local weak = tab == "weak" and #L.weak_words(self.st) or 0
+        if weak > 0 then -- the words missed most, reviewed on their own (1/12)
+            table.insert(body, self:buttons({ { text = string.format("Ôn các từ hay quên  ·  %d từ  ›", math.min(weak, L.WEAK_SESSION)),
+                font_size = 18, primary = true, callback = function() self:startWeakReview() end } }, 1, 50))
         end
         table.insert(body, self:list(rows, 64))
         local function go(label, p) -- a page button that can't go anywhere does nothing
