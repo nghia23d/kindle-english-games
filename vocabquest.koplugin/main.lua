@@ -39,6 +39,7 @@ function Journey:init()
     end
     local t = self.st.today -- a day finished under the old, smaller goal isn't finished under this one (once only:
     if not self.st.v2 and t.done and (t.learned or 0) < L.GOAL then t.done = false end -- its bonus is paid once a day)
+    if t.goal and t.goal > L.GOAL then t.goal = L.GOAL end -- a goal set before the 10-word days (1/12) applies at once
     if not built then
         Data = require("vq_data")
         local ok_themes, Themes = pcall(require, "vq_themes") -- everyday words grouped by theme (optional)
@@ -84,7 +85,7 @@ function Journey:welcome()
         local old = next(self.st.words) ~= nil or self.st.xp > 0
         UIManager:show(InfoMessage:new{ text = (old and "Hành Trình Tiếng Anh có cách học mới:\n" or "Chào mừng bạn đến với Hành Trình Tiếng Anh!\n")
             .. "• Gặp từ mới thì đoán nghĩa trước, rồi xem thẻ từ.\n"
-            .. "• Mỗi ngày 20 từ mới (ít hơn khi có nhiều từ cần ôn), muốn học thêm bao nhiêu cũng được.\n• Học khoảng 20 từ là đánh một boss.\n"
+            .. "• Mỗi ngày 10 từ mới (ít hơn khi có nhiều từ cần ôn), muốn học thêm bao nhiêu cũng được. Ôn tập mỗi từ 1–2 lần, xáo ngẫu nhiên.\n• Học khoảng 20 từ là đánh một boss.\n"
             .. string.format("• %d chặng theo chủ đề, mỗi chặng có một bức tranh riêng. Thấy dễ thì chạm ô Boss để vượt chặng.", #self.maps)
             .. (old and "\n\nTừ đã học, điểm và chuỗi ngày của bạn vẫn giữ nguyên." or ""),
             dismiss_callback = function() self:askGoal() end }) -- a heavy day's question comes after the note

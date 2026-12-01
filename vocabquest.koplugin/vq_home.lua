@@ -46,6 +46,10 @@ function Journey:nextAction()
         return { label = string.format("Ôn thêm  ·  %d từ  ›", ndue), action = function() self:startReview() end,
             review = true, over = true, k = k }
     end
+    if not t.rand and L.totals(st) >= 10 then -- nothing due: the weakest words again, once a day (the user wants more review)
+        return { label = string.format("Ôn ngẫu nhiên  ·  %d từ  ›", L.REVIEW_TOPUP),
+            action = function() t.rand = true; self:startReview() end, review = true, over = true, k = k }
+    end
     if k then
         return { label = string.format("Học thêm  ·  bài %d  ›", k), action = function() self:startLesson() end, k = k }
     end

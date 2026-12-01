@@ -7,15 +7,16 @@
 -- with their meanings, and due reviews are mixed in (spaced repetition, Leitner boxes).
 local L = {}
 
-L.INTERVALS = { 1, 4, 12, 35, 100 }  -- days until the next review, by box 1..5
-L.MASTERED = 5                        -- box from which a word counts as mastered (it survived a 35-day wait)
+L.INTERVALS = { 1, 3, 7, 14, 30 }    -- days until the next review, by box 1..5 (shorter since 1/12: "ôn nhiều hơn")
+L.MASTERED = 5                        -- box from which a word counts as mastered (it survived a 14-day wait)
 L.LESSON = 5                          -- new words per lesson
 L.MATCH = 4                           -- pairs in the matching game (fewer taps on e-ink)
 L.COMMON = 20                         -- words per "Từ thông dụng" chặng: about a day's goal, then its test
-L.GOAL = 20                           -- new words a day, as the user asked; more lessons can always follow
-L.EASE = { { 150, 5 }, { 80, 10 } }    -- words overdue from earlier days -> a smaller new-word goal that day, to catch up
+L.GOAL = 10                           -- new words a day (the user, 1/12: 20 got hard); more lessons can always follow
+L.EASE = { { 150, 5 } }               -- words overdue from earlier days -> a smaller new-word goal that day, to catch up
 L.REVIEW_MIN, L.REVIEW_MAX = 5, 10    -- due reviews mixed into one lesson, keeping lessons short
-L.REVIEW_SESSION = 20                 -- reviews in a review-only lesson (20 new words a day need many reviews to stick)
+L.REVIEW_SESSION = 25                 -- words in a review-only lesson, each asked once or twice (the user wants more review)
+L.REVIEW_TOPUP = 15                   -- fewer due than this: the weakest learned words fill the session (ôn ngẫu nhiên)
 L.REVIEW_DAY = 120                    -- part of the daily goal: due reviews, up to this many a day
 L.REVIEW_FIRST = 150                  -- this many due (more than a day's worth): review before anything new
 L.SKIP_PASS, L.SKIP_SIZE = 0.9, 30    -- a test to skip a chặng's lessons: all its words not learned yet (a chặng has 15-29), 90% to pass
@@ -81,7 +82,7 @@ end
 L.today_rec = today_rec
 
 -- Today's new-word goal, set at the day's first look: L.GOAL, or less while many words are overdue from earlier days
--- (20 new words a day on top of a pile of reviews makes the pile grow). More lessons are always possible.
+-- (new words on top of a pile of reviews make the pile grow). More lessons are always possible.
 function L.goal(st, today)
     local t = today_rec(st, today)
     if not t.goal then
@@ -707,13 +708,44 @@ end
 -- A review lesson: due words only, the weakest first.
 function L.review_plan(st, today, rng)
     rng = rng or math.random
-    local steps = {}
-    local n = L.REVIEW_SESSION -- past the day's goal too: overdue words can always be reviewed
-    for _, w in ipairs(L.due(st, today)) do
-        if #steps >= n then break end
+    local words, seen = {}, {}
+    for _, w in ipairs(L.due(st, today)) do -- past the day's goal too: overdue words can always be reviewed
+        if #words >= L.REVIEW_SESSION then break end
+        words[#words + 1], seen[w] = w, true
+    end
+    if #words < L.REVIEW_TOPUP then -- few or none due: the weakest learned words too, a random few of them
+        local pool = {}
+        for w, s in pairs(st.words) do if not seen[w] and s.b < L.MASTERED then pool[#pool + 1] = w end end
+        table.sort(pool, function(a, b)
+            local x, y = st.words[a], st.words[b]
+            if x.b ~= y.b then return x.b < y.b end
+            if x.x ~= y.x then return x.x > y.x end
+            return a < b
+        end)
+        local top = {}
+        for i = 1, math.min(#pool, 2 * (L.REVIEW_TOPUP - #words)) do top[i] = pool[i] end
+        shuffle(top, rng)
+        for i = 1, math.min(#top, L.REVIEW_TOPUP - #words) do words[#words + 1] = top[i] end
+    end
+    -- each word once; a weak one (box 1-2 or missed before), and half of the others, a second time in another kind,
+    -- at least 3 questions later; all in a random order (the user, 1/12: "cùng 1 từ 1-2 lần, random")
+    local steps, again = {}, {}
+    for _, w in ipairs(words) do
         local s = st.words[w]
         local kind = L.review_kind(s.b, rng, s.k)
-        table.insert(steps, { type = "q", w = w, kind = kind, think = L.think(s.b, kind, rng) })
+        steps[#steps + 1] = { type = "q", w = w, kind = kind, think = L.think(s.b, kind, rng) }
+        if s.b <= 2 or s.x > 0 or rng(2) == 1 then
+            local k2 = L.review_kind(s.b, rng, kind)
+            if k2 == "recall" or k2 == kind then k2 = L.other_kind(kind) end
+            again[#again + 1] = { type = "q", w = w, kind = k2, again = true }
+        end
+    end
+    shuffle(steps, rng)
+    for _, a in ipairs(again) do
+        local first = 1
+        for i, x in ipairs(steps) do if x.w == a.w then first = i end end
+        local from = math.min(#steps + 1, first + 3)
+        table.insert(steps, from + rng(#steps + 2 - from) - 1, a)
     end
     return steps
 end
