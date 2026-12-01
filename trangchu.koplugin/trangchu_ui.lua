@@ -110,7 +110,7 @@ end
 
 ---- data ------------------------------------------------------------------------------------------------------
 function Home:load()
-    self.recent = Lib.recent(lfs)
+    self.recent, self.read_times = Lib.recent(lfs)
     self.all, self.lists, self.found = nil, {}, nil
     self.current = self.recent[1] and Lib.book(self.recent[1], true) or nil
     local f = fm()
@@ -196,6 +196,9 @@ end
 function Home:para(str, size, width, opts)
     opts = opts or {}
     local f = face(size, opts.serif)
+    if opts.lines == 1 and (opts.align or "left") == "left" then -- one line: cut with "…"
+        return TextWidget:new{ text = str, face = f, bold = opts.bold, fgcolor = opts.color, max_width = width, padding = 0 }
+    end
     local tb = TextBoxWidget:new{ text = str, face = f, width = width, bold = opts.bold, fgcolor = opts.color, alignment = opts.align or "left" }
     if opts.lines and tb:getSize().h > opts.lines * line_h(size, opts.serif) + px(4) then
         tb = TextBoxWidget:new{ text = str, face = f, width = width, bold = opts.bold, fgcolor = opts.color, alignment = opts.align or "left",
@@ -291,9 +294,19 @@ function Home:reading(h)
         self:fetchCovers({ b.path }, cw, ch)
     end
     local tw = self.cw - cover:getSize().w - px(24)
-    local top = vgroup({ self:para(b.title, TITLE, tw, { serif = "serif", lines = 4 }), vgap(4),
-        b.authors and self:para(b.authors, BODY, tw, { color = MUTED, lines = 2 }) or vgap(0) })
     local done = b.status == "complete"
+    local meta = {} -- the space under the author (1/12): how much is left, when it was last read
+    if b.pages and b.pages > 0 and not done then
+        meta[#meta + 1] = string.format("Còn %d trang", math.max(0, b.pages - math.floor((b.percent or 0) * b.pages + 0.5)))
+    end
+    local when = self.read_times and self.read_times[b.path]
+    if when then
+        local ago = Lib.day() - Lib.day(when)
+        meta[#meta + 1] = "Đọc lần cuối " .. (ago <= 0 and "hôm nay" or ago == 1 and "hôm qua" or string.format("%d ngày trước", ago))
+    end
+    local top = vgroup({ self:para(b.title, TITLE, tw, { serif = "serif", lines = 4 }), vgap(4),
+        b.authors and self:para(b.authors, BODY, tw, { color = MUTED, lines = 2 }) or vgap(0),
+        #meta > 0 and vgroup({ vgap(16), self:rule(px(40)), vgap(12), self:para(table.concat(meta, "\n"), BODY, tw, { color = MUTED }) }) or vgap(0) })
     local pct = self:text(done and "Đã đọc xong" or string.format("%d%%", percent(b)), BODY, { bold = true })
     local pages = (b.pages and b.pages > 0 and not done) and self:text(string.format("Trang %d/%d", math.max(1, math.floor((b.percent or 0) * b.pages + 0.5)), b.pages), SMALL, { color = MUTED }) or nil
     local bottom = vgroup({
@@ -387,10 +400,13 @@ end
 function Home:gridCell(p, w, ch)
     local b = Lib.book(p, true)
     if not b.known and not b.cover and not self.asked[p] then self.missing[#self.missing + 1] = p end
-    local parts = { CenterContainer:new{ dimen = Geom:new{ w = w, h = ch }, self:cover(b, w, ch, w >= px(150)) }, vgap(6),
+    local cv = self:cover(b, w, ch, w >= px(150))
+    local parts = { VerticalSpan:new{ width = math.max(0, ch - cv:getSize().h) }, -- bottoms in line, like books on a shelf
+        CenterContainer:new{ dimen = Geom:new{ w = w, h = cv:getSize().h }, cv }, vgap(6),
         self:para(b.title, SMALL, w, { serif = "serif", lines = 1 }), vgap(2),
         self:text(self:status(b):gsub("^Đang đọc  ·  ", "Đang đọc "), SMALL, { color = MUTED }) }
-    if b.status and b.status ~= "complete" then parts[#parts + 1] = vgap(4); parts[#parts + 1] = self:bar(b.percent, w) end
+    parts[#parts + 1] = vgap(4) -- the bar's room in every cell, so all cells are one height and the rows line up
+    parts[#parts + 1] = (b.status and b.status ~= "complete") and self:bar(b.percent, w) or VerticalSpan:new{ width = self:bar(0, w):getSize().h }
     return Tap:new{ callback = function() self:openBook(p) end, name = "book:" .. p,
         LeftContainer:new{ dimen = Geom:new{ w = w, h = ch + self.grid_text_h }, vgroup(parts) } }
 end
@@ -441,6 +457,9 @@ function Home:libraryTab(avail)
             or "Thư viện KOReader chưa có sách. Chép sách EPUB hoặc PDF vào thư mục documents là sách hiện ở đây. "
                 .. "Sách mua của Amazon thì đọc bằng trình đọc Kindle."
         parts[#parts + 1] = vgroup({ vgap(48), self:para(msg, TITLE, self.cw, { serif = "serif", color = MUTED }) })
+        if not self.query and self.filter == "all" then -- an empty library: the way to the books folder
+            parts[#parts + 1] = vgroup({ vgap(24), self:pill("Mở thư mục  ›", { primary = true, name = "open:folder", callback = function() self:onClose() end }) })
+        end
         return vgroup(parts)
     end
     local first = (self.page - 1) * self.per_page

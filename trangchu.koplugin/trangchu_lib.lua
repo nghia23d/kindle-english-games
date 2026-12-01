@@ -12,7 +12,7 @@ M.BOOK_EXT = { epub = true, pdf = true, mobi = true, azw3 = true, prc = true, fb
 M.SKIP_DIR = { koreader = true, extensions = true, system = true, dictionaries = true, fonts = true, screensavers = true,
     audible = true, voice = true, kindle = true, ["$RECYCLE.BIN"] = true }
 M.MAX_DEPTH, M.MAX_FILES = 4, 3000 -- shortcut: a deeper or bigger library is cut there; raise if a user has more
-M.REVIEW_DAY, M.GOAL = 120, 20      -- the game's daily review cap and new-word goal (vq_logic L.REVIEW_DAY, L.GOAL)
+M.REVIEW_DAY, M.GOAL = 120, 10      -- the game's daily review cap and new-word goal (vq_logic L.REVIEW_DAY, L.GOAL)
 
 function M.ext(path) return (path:match("%.([^./]+)$") or ""):lower() end
 
@@ -141,7 +141,7 @@ function M.game_status(st, t)
 end
 
 function M.game_line(gs)
-    if not gs or gs.total == 0 then return "Mỗi ngày 20 từ mới, có ôn tập và đánh boss." end
+    if not gs or gs.total == 0 then return "Mỗi ngày 10 từ mới, ôn tập đều, đánh boss mẫu câu." end
     if gs.done or (gs.learned >= gs.goal and gs.due == 0) then
         return string.format("Xong mục tiêu hôm nay  ·  đã học %d từ", gs.total)
     end
@@ -219,16 +219,17 @@ function M.recent(lfs)
     local ok, RH = pcall(require, "readhistory")
     if not ok or type(RH) ~= "table" then return {} end
     if RH.reload then pcall(RH.reload, RH) end
-    local out, seen = {}, {}
+    local out, seen, times = {}, {}, {}
     for _, h in ipairs(RH.hist or {}) do
         local f = h.file
         if type(f) == "string" and not seen[f] and h.select_enabled ~= false and not M.SKIP_EXT[M.ext(f)]
             and lfs.attributes(f, "mode") == "file" then
             seen[f] = true
             out[#out + 1] = f
+            times[f] = tonumber(h.time) -- when it was last opened (os.time), for "đọc lần cuối"
         end
     end
-    return out
+    return out, times
 end
 
 return M
