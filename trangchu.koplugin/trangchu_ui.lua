@@ -36,6 +36,7 @@ local WHITE, BLACK = Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_BLACK
 local RULE, CHIP, OUTLINE = Blitbuffer.COLOR_GRAY_D, Blitbuffer.COLOR_GRAY_E, Blitbuffer.COLOR_GRAY_9
 local MUTED = Blitbuffer.COLOR_GRAY_5                 -- the lightest gray for text that must be read
 local HEAD, TITLE, BODY, SMALL = 30, 22, 16, 13       -- the only type sizes: serif headline, serif titles, sans text, caps/labels
+local NAV, NAV_OFF = 15, Blitbuffer.COLOR_GRAY_3      -- the bottom bar: larger, and dark enough on e-ink (the user, 1/12: "nhạt")
 local function px(n) return Screen:scaleBySize(n) end
 local faces = {}
 -- kind: "serif", "serifbold" or nil (sans). Noto Serif ships with KOReader; if it can't be found, sans.
@@ -474,7 +475,7 @@ function Home:navBar()
     for _, it in ipairs(items) do
         local on = self.tab == it[1]
         local cell = vgroup({ self:icon(on and it[1] or (it[1] .. "_off"), px(28)), vgap(4),
-            self:text(it[2], SMALL, { bold = on, color = on and BLACK or MUTED }) }, "center")
+            self:text(it[2], NAV, { bold = on, color = on and BLACK or NAV_OFF }) }, "center")
         row[#row + 1] = Tap:new{ callback = it[3], name = it[4], CenterContainer:new{ dimen = Geom:new{ w = w, h = cell:getSize().h + px(20) }, cell } }
     end
     return vgroup({ self:rule(self.w), hgroup(row) })
