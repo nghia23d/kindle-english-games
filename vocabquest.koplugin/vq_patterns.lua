@@ -372,7 +372,8 @@ function Journey:buildQuestion(step)
         return self:render("Khởi động", f.p.name, function() self:quitFight() end,
             share > 0 and { self:card({ self:picture(nil, math.floor(bw * self.layout.pic * share), nil, nil, nil, nil, nil, nil, f.p.boss) },
                 { pad = 0 }) } or {},
-            C.vgroup({ self:card(body), self:gap(8), bottom }), nil) -- the sentence's card on the chunks, nothing between them
+            C.vgroup({ self:card(body), self:gap(8), bottom }), -- the sentence's card on the chunks, nothing between them
+            #step.placed > 0 and "ui" or nil) -- a chunk placed: a quick redraw (as the match's taps), the first one clean
     end
     if show(1) < 0 and show(0.6) < 0 then show(0) end
     self:lockTaps(0.3)

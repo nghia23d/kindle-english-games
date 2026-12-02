@@ -472,7 +472,10 @@ end
 function Journey:showMatch(step)
     local r = self.run
     local mt = r.match
-    if not mt or mt.step ~= step then
+    -- e-ink: the first and the last screen of a match clean up ("partial", REAGL); the taps between redraw with "ui",
+    -- which doesn't wait for the previous refresh to finish (REAGL does: quick taps piled up, the user 2/12 "giật")
+    local fresh = not mt or mt.step ~= step
+    if fresh then
         local left, right = {}, {}
         for i, w in ipairs(step.words) do left[i], right[i] = w, w end
         shuffle(left)
@@ -522,7 +525,8 @@ function Journey:showMatch(step)
         grid = VerticalGroup:new{ align = "left", grid, VerticalSpan:new{ width = px(10) }, self:buttons({ { text = "Tiếp tục  ›",
             primary = true, callback = self:unlocked(function() r.match = nil; self:nextStep() end) } }, 1, 64) }
     end
-    return self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), head }, grid)
+    return self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), head }, grid,
+        (not fresh and not mt.complete) and "ui" or nil)
     end
     -- the tiles take the spare height (bigger to tap, no empty band, user 2/12), less a note's line kept for later: a
     -- note appearing must not move the tiles
@@ -534,7 +538,7 @@ function Journey:showMatch(step)
         if mt.extra > 0 then screen(base + mt.extra) end
     end
     if mt.extra == nil or mt.extra_done ~= (mt.complete or false) or screen(base + mt.extra) < 0 then fit() end -- else: one render a tap
-    self:lockTaps(mt.complete and 0.6 or 0.4) -- a double tap must not pair twice
+    self:lockTaps(mt.complete and 0.6 or 0.25) -- a double tap must not pair twice (short: the next tap comes quickly)
 end
 
 function Journey:onTile(side, i)
