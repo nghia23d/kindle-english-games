@@ -669,8 +669,10 @@ end
 function Home:openGame()
     local g = self.game
     if not (g and g.onVocabQuestOpen) then return say("Chưa cài game Hành Trình Tiếng Anh.") end
-    self:whenBackOnTop()
-    if not pcall(g.onVocabQuestOpen, g) then say("Chưa mở được game, thử lại nhé.") end
+    -- the game tells when it has closed: the numbers then (no checking every 2 s while it is open: battery)
+    if not pcall(g.onVocabQuestOpen, g, function() if not self.closed then self:refresh() end end) then
+        say("Chưa mở được game, thử lại nhé.")
+    end
 end
 
 -- KOReader's history and menu open over the home: closing them comes back here, not to the file browser (the user,
@@ -713,15 +715,17 @@ end
 function Home:whenBackOnTop()
     if self.watching or not UIManager.getTopmostVisibleWidget then return end
     self.watching = true
+    local tries = 0 -- the update's dialogs: every 3 s, for 5 minutes at most (battery)
     local function check()
-        if self.closed then self.watching = false return end
+        tries = tries + 1
+        if self.closed or tries > 100 then self.watching = false return end
         if UIManager:getTopmostVisibleWidget() == self then
             self.watching = false
             return self:refresh()
         end
-        UIManager:scheduleIn(2, check)
+        UIManager:scheduleIn(3, check)
     end
-    UIManager:scheduleIn(2, check)
+    UIManager:scheduleIn(3, check)
 end
 
 -- Covers coverbrowser hasn't read yet: read them in the background, then show them (each book is asked once).

@@ -195,7 +195,8 @@ function Journey:readQuestion(i)
             font_bold = false, callback = self:unlocked(function() self:readAnswer(n) end) }
     end
     local function screen(size)
-        self.pending_lookup = q.q .. " " .. table.concat(q.options, " ") .. " " .. f.r.paras[f.para] -- hold: look up its words
+        self.pending_lookup = q.q .. " " .. table.concat(q.options, " ") .. " " -- hold: look up its words, the paragraphs shown too
+            .. table.concat(f.r.paras, " ", f.para, math.min(#f.r.paras, f.para + math.max(0, (size or 0) - 1)))
         return self:render("Luyện đọc", f.r.title, function() self:quitReading() end,
             self:readingPane(self:card({ head, self:gap(10), self:text(q.q, #q.q > 160 and 20 or 22, { serif = true }) }),
                 f.r.paras, f.para, size, function(k) f.para = k; self:readQuestion() end, function() self:readPassage(true) end),

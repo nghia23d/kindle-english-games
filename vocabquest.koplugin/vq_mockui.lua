@@ -147,7 +147,8 @@ function Journey:mockQuestion(i)
     local prev = { text = "‹  Câu trước", font_size = 19, callback = self:unlocked(function() self:mockStep(-1) end) }
     local nxt = { text = n == 40 and "Nộp bài" or "Câu sau  ›", font_size = 19, callback = self:unlocked(function() self:mockStep(1) end) }
     local function screen(size)
-        self.pending_lookup = q.q .. " " .. table.concat(q.options, " ") .. " " .. p.paras[m.para] -- hold: look up its words
+        self.pending_lookup = q.q .. " " .. table.concat(q.options, " ") .. " " -- hold: look up its words, the paragraphs shown too
+            .. table.concat(p.paras, " ", m.para, math.min(#p.paras, m.para + math.max(0, (size or 0) - 1)))
         local kids = self:readingPane(self:card({ head, self:gap(10), self:text(q.q, #q.q > 160 and 20 or 22, { serif = true }) }),
             p.paras, m.para, size, function(k) m.para = k; self:mockQuestion() end, function() self:mockPassage() end, prev, nxt)
         return self:render("Đề thi thử  ·  " .. m.t.title, string.format("Bài %d/%d  ·  đã làm %d/40  ·  còn %d phút", m.p, #m.t.passages,

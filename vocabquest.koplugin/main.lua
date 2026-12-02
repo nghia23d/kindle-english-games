@@ -143,6 +143,14 @@ function Journey:onClose()
     return true
 end
 
+-- Closed (whatever closed it): the one who opened the game is told once, e.g. Trang chủ redraws its numbers. Nothing has
+-- to ask every few seconds whether the game is still open (battery, the user 2/12).
+function Journey:onCloseWidget()
+    local f = self.on_closed
+    self.on_closed = nil
+    if f then UIManager:nextTick(f) end
+end
+
 function Journey:today() return self.run and self.run.today or L.day() end -- a run keeps the day it began
 
 -- the screens: each file adds its Journey methods
@@ -197,8 +205,8 @@ function VocabQuest:addToMainMenu(menu_items)
     }
 end
 
-function VocabQuest:onVocabQuestOpen()
-    local j = Journey:new{ path = self.path }
+function VocabQuest:onVocabQuestOpen(on_closed) -- on_closed: called once the game has closed (Trang chủ passes it)
+    local j = Journey:new{ path = self.path, on_closed = type(on_closed) == "function" and on_closed or nil }
     UIManager:show(j, "partial")
     if not j:welcome() then
         if j:weekDue() then j:save(); j:showWeek(true) else j:askGoal() end -- a new week: the week before, once

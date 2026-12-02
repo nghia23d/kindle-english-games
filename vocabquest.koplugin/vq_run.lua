@@ -396,8 +396,8 @@ function Journey:showCard(c, o)
     if #more > 0 then table.insert(children, self:card(more)) end
     if o.notebook then
         local back = function() self:showNotebook(o.notebook.page, o.notebook.tab) end
-        self.pending_lookup = c.w .. " " .. c.ex .. " " .. (c.ex2 or "") -- hold: look up its words
         local function show()
+            self.pending_lookup = c.w .. " " .. c.ex .. " " .. (c.ex2 or "") -- hold: look up its words (each render uses it up)
             return self:render("Sổ tay", nil, back, children, self:buttons({ { text = "‹  Quay lại sổ tay", callback = back } }, 1, 62))
         end
         if show() < 0 then children[ex_at] = self:card(ex1); show() end -- a long word: its second example left out

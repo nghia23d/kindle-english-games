@@ -29,7 +29,7 @@ function TrangChu:init()
     })
     self.ui.menu:registerToMainMenu(self)
     if self.ui.document then -- a book is open (the reader): the home comes back once it closes
-        from_reader = true
+        from_reader, self.in_book = true, true -- in_book: by CloseWidget KOReader has already let go of the document
         return
     end
     if wanted or from_reader or (on_start() and not shown_once) then -- after a book: always back here (the user, 2/12)
@@ -47,7 +47,7 @@ function TrangChu:addToMainMenu(menu_items)
     if self.ui.document then -- in a book, also in the first tab, where it is found (the user, 2/12: no way back)
         menu_items.trangchu_back = {
             text = "Về Trang chủ",
-            sorting_hint = "navigation",
+            sorting_hint = "navi", -- the reader menu's first tab ("navigation" is Settings ▸ Navigation)
             callback = function() self:onTrangChuOpen() end,
         }
     end
@@ -64,7 +64,7 @@ end
 -- A book closing: if the file browser is back a moment later without the home (whatever path KOReader took), the home
 -- comes up. Not when KOReader quits or another book opens: then there is no file browser.
 function TrangChu:onCloseWidget()
-    if not self.ui.document then return end
+    if not self.in_book then return end
     local path = self.path
     UIManager:scheduleIn(0.5, function()
         local FM, RUI = package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"]

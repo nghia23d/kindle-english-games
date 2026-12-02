@@ -420,7 +420,6 @@ function Journey:fightExplain(step, choice, verdict)
     end
     local more = #rest > 0 and table.concat(rest, "\n")
     local ok = choice == q.answer
-    self.pending_lookup = (src.q or "") .. " " .. table.concat(src.options or {}, " ") -- hold: look up its words
     local go = { text = "Tiếp tục  ›", primary = true, callback = self:unlocked(function() self:nextFight() end) }
     local function screen(inline) -- inline: the tips and examples in the card, when they fit (no empty half screen, review 2/12)
         local body = {
@@ -431,7 +430,8 @@ function Journey:fightExplain(step, choice, verdict)
             self:sections(src.explain .. (#others > 0 and ("\n" .. table.concat(others, "\n")) or ""), 17),
         }
         if inline then table.insert(body, self:gap(10)); table.insert(body, self:sections(more, 17)) end
-        self.center = true
+        self.pending_lookup = (src.q or "") .. " " .. table.concat(src.options or {}, " ") -- hold: look up its words (each try:
+        self.center = true                                                                -- a render uses it up)
         return self:render(self.fight.challenge and "Thử thách ngày" or step.warm and "Khởi động" or "Đánh boss mẫu câu", self.fight.p.name,
             function() self:quitFight() end, { self:card(body) }, self:buttons((inline or not more) and { go } or {
                 { text = "Mẹo & ví dụ", callback = self:unlocked(function() UIManager:show(InfoMessage:new{ text = more }) end) },

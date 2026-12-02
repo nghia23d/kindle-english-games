@@ -140,11 +140,13 @@ function Journey:showHome()
             hi and string.format("  ·  còn %s điểm để lên hạng %s", thousands(hi - st.xp), next_rank) or ""),
         function() self:onClose() end, { hero }, bottom)
     end
-    -- the tightness that fit last time today first (each try is a whole render, slow on the Kindle), then the next ones
-    local from = self.home_tight_day == today and self.home_tight or 0
+    -- the tightness that fit last time first, while nothing on the home changed (each try is a whole render, slow on the
+    -- Kindle); anything new (points, the next step's line) starts again from the loosest
+    local key = table.concat({ today, st.xp, sub or "", tostring(nxt and nxt.over) }, "|")
+    local from = self.home_tight_key == key and self.home_tight or 0
     for tight = from, 3 do
         local free = screen(tight)
-        self.home_tight, self.home_tight_day = tight, today
+        self.home_tight, self.home_tight_key = tight, key
         if free >= 0 then -- the spare height above the day's card, shared with the two gaps under it: one rhythm (review 2/12)
             local extra = math.floor((free + px(8) - px(tight >= 2 and 6 or 12)) / 3)
             if extra > 0 then screen(tight, extra) end
