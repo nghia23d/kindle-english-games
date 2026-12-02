@@ -413,9 +413,10 @@ function Journey:render(title, subtitle, back, children, bottom, refresh)
         width = self.w, height = self.h, padding = 0, bordersize = 0, background = Blitbuffer.COLOR_WHITE,
         page,
     }
-    refresh = refresh or self:maybeFlash() or "ui" -- every screen counts, so ghosts never pile up (user, 30/11)
-    if self.ready then UIManager:setDirty(self, refresh) end
-    self.since_flash = refresh == "flashui" and 0 or (self.since_flash or 0) + 1
+    -- e-ink (the user 2/12: "hạn chế giật và bóng mờ"): every screen as a book's page, "partial": on the Paperwhite 5 the
+    -- REAGL waveform (GLR16; GLKW16 at night), which makes up for ghosting without a flash. KOReader counts these and
+    -- flashes once every N (its "full refresh" setting, the same as in books): no flashing of the game's own.
+    if self.ready then UIManager:setDirty(self, refresh or "partial") end
     if not self.gc_pending then -- old screens hold text bitmaps that Lua's GC doesn't count: collect them, but a second
         self.gc_pending = true    -- later, once the new screen is drawn (a task run now would delay the repaint)
         UIManager:scheduleIn(1, function() self.gc_pending = false; collectgarbage() end)
@@ -423,11 +424,6 @@ function Journey:render(title, subtitle, back, children, bottom, refresh)
     return free
 end
 
--- e-ink: a flashing refresh clears ghosting (faded old pictures, grey text where a black button was), but flashing every
--- screen tires the eyes: every 5th screen, in every part of the game.
-function Journey:maybeFlash()
-    return (self.since_flash or 0) >= 4 and "flashui" or nil
-end
 
 -- Numbers side by side in one soft card, thin lines between them: { { big, label }, ... }
 function Journey:stats(items)

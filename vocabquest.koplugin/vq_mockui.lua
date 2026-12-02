@@ -244,7 +244,7 @@ function Journey:showMockResult()
     }, self:buttons({
         { text = "Về danh sách đề", font_size = 19, callback = function() self.mock = nil; self:showMocks() end },
         { text = "Xem lại đáp án  ›", font_size = 19, primary = true, callback = function() self:mockReview(1) end },
-    }, 2, 60), "flashui")
+    }, 2, 60))
 end
 
 -- The review of question n (1–40): the verdict, the question, the evidence, why; previous / next.

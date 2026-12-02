@@ -274,7 +274,7 @@ function Journey:finishReading()
         { text = "Xem bản dịch", font_size = 19, callback = self:unlocked(function() self:readTranslation() end) },
         { text = "Bài tiếp  ›", font_size = 20, primary = true, callback = self:unlocked(function() self:startReading(nxt) end) },
         { text = "Về trang chính", font_size = 19, callback = self:unlocked(function() self.read = nil; self:showHome() end) },
-    }, 2, 60), "flashui")
+    }, 2, 60))
     self:lockTaps(0.8)
 end
 

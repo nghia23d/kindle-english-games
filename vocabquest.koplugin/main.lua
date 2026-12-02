@@ -139,7 +139,7 @@ function Journey:onFlushSettings() self:save() end
 
 function Journey:onClose()
     self:save()
-    UIManager:close(self, "full")
+    UIManager:close(self, "partial")
     return true
 end
 
@@ -199,7 +199,7 @@ end
 
 function VocabQuest:onVocabQuestOpen()
     local j = Journey:new{ path = self.path }
-    UIManager:show(j, "full")
+    UIManager:show(j, "partial")
     if not j:welcome() then
         if j:weekDue() then j:save(); j:showWeek(true) else j:askGoal() end -- a new week: the week before, once
     end

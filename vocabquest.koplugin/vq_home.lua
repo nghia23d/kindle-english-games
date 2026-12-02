@@ -138,10 +138,13 @@ function Journey:showHome()
     -- the rank and points under the title: the screen's room goes to the picture and today's missions
     return self:render("Hành Trình Tiếng Anh", string.format("%s  ·  %s điểm%s", rank, thousands(st.xp),
             hi and string.format("  ·  còn %s điểm để lên hạng %s", thousands(hi - st.xp), next_rank) or ""),
-        function() self:onClose() end, { hero }, bottom, "flashui")
+        function() self:onClose() end, { hero }, bottom)
     end
-    for tight = 0, 3 do
+    -- the tightness that fit last time today first (each try is a whole render, slow on the Kindle), then the next ones
+    local from = self.home_tight_day == today and self.home_tight or 0
+    for tight = from, 3 do
         local free = screen(tight)
+        self.home_tight, self.home_tight_day = tight, today
         if free >= 0 then -- the spare height above the day's card, shared with the two gaps under it: one rhythm (review 2/12)
             local extra = math.floor((free + px(8) - px(tight >= 2 and 6 or 12)) / 3)
             if extra > 0 then screen(tight, extra) end

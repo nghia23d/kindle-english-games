@@ -70,7 +70,7 @@ function TrangChu:onCloseWidget()
         local FM, RUI = package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"]
         if not (FM and FM.instance) or (RUI and RUI.instance) or (open_home and not open_home.closed) then return end
         local ok, home = pcall(Home.new, Home, { path = path })
-        if ok and home then open_home = home; UIManager:show(home, "full") end
+        if ok and home then open_home = home; UIManager:show(home, "partial") end
     end)
 end
 
@@ -84,7 +84,7 @@ function TrangChu:onTrangChuOpen()
     local ok, home = pcall(Home.new, Home, { path = self.path })
     if ok and home then
         open_home = home
-        UIManager:show(home, "full")
+        UIManager:show(home, "partial") -- no flash of its own: closing a book has just flashed (user 2/12)
     else
         require("logger").warn("Trang chủ:", home)
     end

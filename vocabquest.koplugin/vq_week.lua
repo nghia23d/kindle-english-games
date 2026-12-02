@@ -67,7 +67,7 @@ function Journey:showWeek(last)
         end
         self.center = true -- the week in the middle of the room above its buttons (review 2/12)
         if self:render("Tổng kết tuần", last and "Tuần vừa qua" or "Tuần này, từ thứ Hai", function() self:showHome() end, b,
-            self:buttons(bottom, #bottom, 60), last and "flashui" or nil) >= 0 then break end
+            self:buttons(bottom, #bottom, 60)) >= 0 then break end
     end
 end
 

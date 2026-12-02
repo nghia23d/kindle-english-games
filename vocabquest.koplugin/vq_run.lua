@@ -210,7 +210,7 @@ function Journey:questionScreen(q, body, bottom)
         self:card({ self:picture(m, h, nil, nil, nil, nil, nil,
             r.kind == "test" and r.hearts_max and self:bossHud(r.own - r.here_right, r.own, hearts(r), r.hearts_max)) }, { pad = 0 }),
         self:card(body),
-    }, bottom, self:maybeFlash())
+    }, bottom)
     self:lockTaps()
 end
 
@@ -408,7 +408,7 @@ function Journey:showCard(c, o)
         table.insert(row, 1, { text = "Đã biết từ này", font_size = 19, callback = self:unlocked(function() self:knowWord(c) end) })
     end
     self.pending_lookup = c.w .. " " .. c.ex .. " " .. (c.ex2 or "") -- hold: look up its words
-    self:render(self:runTitle(), nil, function() self:quitRun() end, children, self:buttons(row, #row, 64), self:maybeFlash())
+    self:render(self:runTitle(), nil, function() self:quitRun() end, children, self:buttons(row, #row, 64))
     self:lockTaps()
 end
 
@@ -457,13 +457,12 @@ function Journey:showFeedback(q, choice)
     end
     local bottom = self:buttons({ { text = "Tiếp tục  ›", font_size = 21, primary = true,
         callback = self:unlocked(function() self:nextStep() end) } }, 1, 64)
-    local refresh = self:maybeFlash()
     self.pending_lookup = sentence .. " " .. (other or "") .. " " .. table.concat(q.options or {}, " ") -- hold: look up its words
     if self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), self:card(word), self:card(ex(true)) },
-            bottom, refresh) < 0 then -- a long one: without the second example
+            bottom) < 0 then -- a long one: without the second example
         self.pending_lookup = sentence .. " " .. (other or "") -- hold: look up its words
         self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), self:card(word), self:card(ex(false)) },
-            bottom, refresh)
+            bottom)
     end
     self:lockTaps()
 end
@@ -528,10 +527,13 @@ function Journey:showMatch(step)
     -- the tiles take the spare height (bigger to tap, no empty band, user 2/12), less a note's line kept for later: a
     -- note appearing must not move the tiles
     local base = px(self.layout.tile)
-    local free = screen(base)
-    local keep = mt.note and 0 or self:text("✓", 19, { bold = true }):getSize().h + px(4)
-    local extra = math.min(base, math.floor((free - keep) / #mt.left))
-    if extra > 0 then screen(base + extra) end
+    local function fit() -- worked out once a match (again with the button, or when a longer note no longer fits)
+        local free = screen(base)
+        local keep = mt.note and 0 or self:text("✓", 19, { bold = true }):getSize().h + px(4)
+        mt.extra, mt.extra_done = math.max(0, math.min(base, math.floor((free - keep) / #mt.left))), mt.complete or false
+        if mt.extra > 0 then screen(base + mt.extra) end
+    end
+    if mt.extra == nil or mt.extra_done ~= (mt.complete or false) or screen(base + mt.extra) < 0 then fit() end -- else: one render a tap
     self:lockTaps(mt.complete and 0.6 or 0.4) -- a double tap must not pair twice
 end
 
@@ -698,7 +700,7 @@ function Journey:showResult(o)
     if #rows == 2 then rows = { rows[2], rows[1] } end -- side by side: the main action on the right (review 2/12)
     local function show() -- the result in the middle of the room above its buttons, as the explanations (review 2/12)
         self.center = true
-        return self:render(o.title, nil, function() self:showHome() end, cards, self:buttons(rows, #rows == 2 and 2 or 1, 60), "flashui")
+        return self:render(o.title, nil, function() self:showHome() end, cards, self:buttons(rows, #rows == 2 and 2 or 1, 60))
     end
     while show() < 0 and #cards > 2 do
         table.remove(cards) -- too many new achievements for one screen: the achievements screen lists them all anyway

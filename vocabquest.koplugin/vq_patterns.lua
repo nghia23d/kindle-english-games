@@ -485,7 +485,7 @@ function Journey:finishFight(won)
     }
     for _, b in ipairs(rows) do b.callback = self:unlocked(b.callback) end
     return self:render(won and "Thắng trận mẫu câu" or "Thua trận mẫu câu", nil, function() self:showHome() end, cards,
-        self:buttons(rows, 2, 60), "flashui")
+        self:buttons(rows, 2, 60))
     end
     local ph = math.floor(bw * 0.3)
     local free = screen(ph)
@@ -522,7 +522,7 @@ function Journey:finishChallenge()
         { text = "Về trang chính  ›", font_size = 19, primary = true, callback = function() self:showHome() end },
     }
     for _, b in ipairs(rows) do b.callback = self:unlocked(b.callback) end
-    return self:render("Thử thách ngày", f.level and ("Trình độ " .. f.level) or nil, function() self:showHome() end, cards, self:buttons(rows, 2, 60), "flashui")
+    return self:render("Thử thách ngày", f.level and ("Trình độ " .. f.level) or nil, function() self:showHome() end, cards, self:buttons(rows, 2, 60))
     end
     local ph = math.floor(bw * 0.3)
     local free = screen(ph)
