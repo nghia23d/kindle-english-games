@@ -3,7 +3,7 @@
 -- review of every question with its evidence. Progress: st.mock[id] = { best (band), n, last (right answers) }.
 local C = require("vq_ui_common")
 local UIManager = require("ui/uimanager")
-local InfoMessage = require("ui/widget/infomessage")
+local InfoMessage = require("vq_note") -- the game's own message (review 2/12)
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Blitbuffer = require("ffi/blitbuffer")
@@ -78,14 +78,9 @@ function Journey:mockPassage(page)
         for _, r in ipairs(runs) do
             table.insert(body, self:gap(10)); table.insert(body, seg(r)); words[#words + 1] = r.text
         end
-        local nav = {
-            { text = "‹  Trang", font_size = 18, callback = self:unlocked(function() if pg > 1 then self:mockPassage(pg - 1) end end) },
-            { text = "Trang  ›", font_size = 18, callback = self:unlocked(function() if pg < n then self:mockPassage(pg + 1) end end) },
-            { text = "Câu hỏi  ›", font_size = 19, primary = true, callback = self:unlocked(function() self:mockQuestion(m.i or 1) end) },
-        }
         self.pending_lookup = p.title .. " " .. table.concat(words, " ") -- hold: look up its words
-        return self:render("Đề thi thử  ·  " .. m.t.title, string.format("Bài %d/%d  ·  trang %d/%d  ·  còn %d phút", m.p, #m.t.passages,
-            pg, n or 1, math.ceil(self:mockLeft() / 60)), function() self:quitMock() end, { self:card(body) }, self:buttons(nav, 3, 56))
+        return self:render("Đề thi thử  ·  " .. m.t.title, string.format("Bài %d/%d  ·  còn %d phút", m.p, #m.t.passages, math.ceil(self:mockLeft() / 60)), function() self:quitMock() end, { self:card(body) }, self:pager(pg, n or 1, function(p) self:mockPassage(p) end,
+                { { text = "Câu hỏi  ›", primary = true, callback = self:unlocked(function() self:mockQuestion(m.i or 1) end) } }))
     end
     local pages = m.pages[m.p]
     if not pages then
@@ -131,25 +126,24 @@ function Journey:mockQuestion(i)
     m.i = math.max(1, math.min(i or m.i or 1, #p.qs))
     local q = p.qs[m.i]
     local n = qnum(m.t, m.p, m.i)
-    local back = self:chip("Xem bài đọc  ›", 15)
+    local back = self:chip("Xem bài đọc  ›", 15, { tall = true })
     local head = HorizontalGroup:new{ align = "center",
         self:text(string.format("Câu %d/40  ·  %s", n, q.kind), 15, { color = GRAY, width = self.inner_w - back:getSize().w }),
         Tap:new{ callback = function() if not self.answer_lock then self:mockPassage() end end, back },
     }
     local tfng = #q.options == 3
     local labels, rows = {}, {}
-    for k, opt in ipairs(q.options) do labels[k] = tfng and opt or (string.char(64 + k) .. ".  " .. opt) end
+    for k, opt in ipairs(q.options) do labels[k] = opt end
     local per_row = tfng and 3 or 2
-    local fsizes = C.answer_fonts(self, labels, 20, 18)
     if not tfng then
         local maxw = math.floor((self.card_w - px(10)) / 2) - 2 * px(14)
         for _, l in ipairs(labels) do
-            if C.TextWidget:new{ text = l, face = C.Font:getFace("cfont", 18) }:getSize().w > 1.8 * maxw then per_row = 1 end
+            if not C.two_lines(l, maxw) then per_row = 1 end
         end
     end
     local chosen = m.ans[n]
     for k in ipairs(q.options) do
-        rows[k] = { text = labels[k], align = not tfng and "left" or nil, font_size = per_row == 1 and 18 or (tfng and 19 or fsizes[k]),
+        rows[k] = { text = labels[k], align = not tfng and "left" or nil, font_size = 19,
             font_bold = tfng or chosen == k, primary = chosen == k, callback = self:unlocked(function() self:mockAnswer(k) end) }
     end
     local nav = self:buttons({

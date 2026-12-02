@@ -26,7 +26,6 @@ local px = C.px
 local thousands = C.thousands
 local stars = C.stars
 local shuffle = C.shuffle
-local answer_fonts = C.answer_fonts
 local Tap = C.Tap
 local Journey = C.Journey
 local vgroup = C.vgroup
@@ -107,7 +106,7 @@ end
 -- How far into the lesson: a thin bar under the title.
 function Journey:progress()
     local r = self.run
-    return self:bar((r.i - 1) / #r.steps, self.card_w, px(10))
+    return self:bar((r.i - 1) / #r.steps, self.card_w) -- 6, as every bar
 end
 
 -- A second tap on the slow screen must not land on the next screen's buttons: they ignore taps for a moment.
@@ -205,6 +204,7 @@ function Journey:questionScreen(q, body, bottom)
     end
     if flash then table.insert(body, 1, self:gap(8)); table.insert(body, 1, self:note(flash, tap)) end
     self.pending_lookup = (q.kind == "vi2en" and "" or (q.text or "")) .. " " .. ((q.kind == "meaning" or q.kind == "meaning1" or q.kind == "new") and "" or table.concat(q.options or {}, " ")) -- hold: look up its words
+    self.spring_after = 2 -- the spare height under the picture: the question stays by its answers (review 2/12)
     self:render(self:runTitle(), nil, function() self:quitRun() end, {
         self:progress(),
         self:card({ self:picture(m, h, nil, nil, nil, nil, nil,
@@ -223,11 +223,10 @@ local THINK = { vi2en = "Nghĩ ra từ tiếng Anh, rồi xem các lựa chọn"
 -- One question: the sentence and four answers in 2 x 2 (a "think first" question: the options after a tap).
 function Journey:showQuestion(q)
     local labels = {}
-    for n, opt in ipairs(q.options) do labels[n] = string.char(64 + n) .. ".  " .. opt end
-    local fsizes = answer_fonts(self, labels, 20, 18)
+    for n, opt in ipairs(q.options) do labels[n] = opt end
     local rows = {}
     for n in ipairs(q.options) do -- always 2 x 2, one font size for all four
-        rows[n] = { text = labels[n], align = "left", font_size = fsizes[n], font_bold = false, callback = self:unlocked(function() self:onAnswer(q, n) end) }
+        rows[n] = { text = labels[n], align = "left", font_size = 19, font_bold = false, callback = self:unlocked(function() self:onAnswer(q, n) end) }
     end
     local hidden = q.think and not q.revealed and THINK[q.kind]
     local body = {
@@ -248,7 +247,7 @@ function Journey:showQuestion(q)
         table.insert(body, self:gap(10))
         table.insert(body, self:text(q.hint, 19, { color = GRAY }))
     end
-    self:questionScreen(q, body, hidden and self:buttons({ { text = "Xem các lựa chọn  ›", font_size = 23,
+    self:questionScreen(q, body, hidden and self:buttons({ { text = "Xem các lựa chọn  ›", font_size = 19,
         callback = self:unlocked(function() q.revealed = true; self:showQuestion(q) end) } }, 1, 78) or self:buttons(rows, 2, 78))
 end
 
@@ -267,7 +266,7 @@ function Journey:showRecall(q, shown)
     end
     local bottom = shown and self:buttons({
         { text = "Chưa nhớ", font_size = 22, callback = self:unlocked(function() self:onRecall(q, false) end) },
-        { text = "Nhớ rồi  ✓", font_size = 22, callback = self:unlocked(function() self:onRecall(q, true) end) },
+        { text = "Nhớ rồi  ✓", font_size = 22, primary = true, callback = self:unlocked(function() self:onRecall(q, true) end) },
     }, 2, 78) or self:buttons({ { text = "Xem nghĩa  ›", font_size = 23, callback = self:unlocked(function() self:showRecall(q, true) end) } }, 1, 78)
     self:questionScreen(q, body, bottom)
 end
@@ -487,15 +486,15 @@ function Journey:showMatch(step)
         local w = side == "L" and mt.left[i] or mt.right[i]
         local done = side == "L" and mt.done_l[i] or (side == "R" and mt.done_r[i])
         local picked = mt.pick and mt.pick.side == side and mt.pick.i == i
-        local border = (picked or done) and 0 or Size.border.thin
+        local border = picked and px(4) or (done and 0 or Size.border.thin) -- picked: a thick black frame (a black fill turns white in night mode)
         local pad = px(8)
         local iw, ih = cw - 2 * (pad + border), th - 2 * (pad + border)
         local label = TextBoxWidget:new{ text = side == "L" and w or self.idx[w].card.vi, width = iw, alignment = "center",
-            face = side == "L" and C.serif(21, true) or Font:getFace("cfont", 18),
-            fgcolor = picked and Blitbuffer.COLOR_WHITE or (done and not mt.complete and GRAY or nil),
-            bgcolor = picked and Blitbuffer.COLOR_BLACK or (done and Blitbuffer.COLOR_GRAY_E or nil) } -- the tile's own fill
-        local f = FrameContainer:new{ width = cw, height = th, bordersize = border, color = EDGE, radius = px(12), padding = pad,
-            background = picked and Blitbuffer.COLOR_BLACK or (done and Blitbuffer.COLOR_GRAY_E or Blitbuffer.COLOR_WHITE),
+            face = side == "L" and C.serif(19, true) or Font:getFace("cfont", 17),
+            fgcolor = (done and not mt.complete) and GRAY or nil,
+            bgcolor = done and Blitbuffer.COLOR_GRAY_E or nil } -- the tile's own fill
+        local f = FrameContainer:new{ width = cw, height = th, bordersize = border, color = picked and Blitbuffer.COLOR_BLACK or EDGE, radius = px(12), padding = pad,
+            background = done and Blitbuffer.COLOR_GRAY_E or Blitbuffer.COLOR_WHITE,
             CenterContainer:new{ dimen = Geom:new{ w = iw, h = ih }, label } }
         if done or mt.complete then return f end
         return Tap:new{ callback = self:unlocked(function() self:onTile(side, i) end), f }
@@ -682,7 +681,8 @@ function Journey:showResult(o)
     table.insert(rows, { text = "Về trang chính", font_size = 19, callback = function() self:showHome() end })
     rows[1].primary = true -- the next step is the main action
     for _, b in ipairs(rows) do b.callback = self:unlocked(b.callback) end -- the last answer's double tap lands here
-    while self:render(o.title, nil, function() self:showHome() end, cards, self:buttons(rows, 1, 60), "flashui") < 0 and #cards > 2 do
+    if #rows == 2 then rows = { rows[2], rows[1] } end -- side by side: the main action on the right (review 2/12)
+    while self:render(o.title, nil, function() self:showHome() end, cards, self:buttons(rows, #rows == 2 and 2 or 1, 60), "flashui") < 0 and #cards > 2 do
         table.remove(cards) -- too many new achievements for one screen: the achievements screen lists them all anyway
     end
     self:lockTaps(0.8)

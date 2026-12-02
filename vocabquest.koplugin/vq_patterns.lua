@@ -15,7 +15,6 @@ local GRAY = C.GRAY
 local px = C.px
 local thousands = C.thousands
 local stars = C.stars
-local answer_fonts = C.answer_fonts
 local Tap = C.Tap
 local Journey = C.Journey
 local kind_label = C.kind_label
@@ -56,9 +55,8 @@ function Journey:showPatterns(page)
             { text = "Mẫu câu", active = true, callback = function() self:showPatterns(pg) end },
         }, 46, 17)
         local function go(label, p) return { text = label, font_size = 19, callback = function() if p ~= pg then self:showPatterns(p) end end } end
-        return self:render("Sổ tay", string.format("Mẫu câu  ·  đã thắng %d/%d  ·  trang %d/%d", won, #G, pg, pages),
-            function() self:showHome() end, { top, self:list(rows, 58) },
-            pages > 1 and self:buttons({ go("‹  Trước", math.max(1, pg - 1)), go("Sau  ›", math.min(pages, pg + 1)) }, 2, 56) or nil)
+        return self:render("Sổ tay", string.format("Mẫu câu  ·  đã thắng %d/%d", won, #G),
+            function() self:showHome() end, { top, self:list(rows, 58) }, self:pager(pg, pages, function(p) self:showPatterns(p) end))
     end
     for per = 10, 4, -1 do if screen(per) >= 0 then break end end
 end
@@ -93,7 +91,7 @@ function Journey:showLesson(p, refight)
     local bad, good = les.mistake:match("^Sai:%s*(.-)%s*Đúng:%s*(.+)$")
     if bad then -- "Sai: … Đúng: …" as two marked lines
         table.insert(body, self:text("✗  " .. bad:gsub("[%.;]%s*$", ""), 17))
-        table.insert(body, self:text("✓  " .. good, 17, { bold = true }))
+        table.insert(body, self:text("✓  " .. good, 17))
     else
         table.insert(body, self:text(les.mistake, 17))
     end
@@ -115,14 +113,20 @@ function Journey:showDeep(p, refight, page)
     local function label(t) return self:text(t, 14, { bold = true, color = GRAY }) end
     local function part(which)
         local t = {}
+        -- page 1: the uses and two "Đừng nhầm" pairs; page 2: the other pairs and the examples (review 4: density)
+        local from, to = which == 2 and 3 or 1, which == 1 and 2 or #(d.pairs or {})
         if which ~= 2 then
             for _, x in ipairs({ label("Các cách dùng"), self:gap(4) }) do table.insert(t, x) end
             for _, r in ipairs(d.rules or {}) do table.insert(t, self:rich("•  " .. r, 17)); table.insert(t, self:gap(4)) end
-            for _, x in ipairs({ self:gap(10), label("Đừng nhầm"), self:gap(4) }) do table.insert(t, x) end
-            for _, pr in ipairs(d.pairs or {}) do
-                table.insert(t, self:text("✓  " .. pr.ok, 17, { bold = true }))
-                table.insert(t, self:text("✗  " .. pr.bad, 16, { color = GRAY }))
-                table.insert(t, self:rich(pr.note, 15, nil, { color = GRAY })) -- notes may mark words in *bold*
+            table.insert(t, self:gap(10))
+        end
+        if from <= to then
+            for _, x in ipairs({ label("Đừng nhầm"), self:gap(4) }) do table.insert(t, x) end
+            for i = from, to do
+                local pr = d.pairs[i]
+                table.insert(t, self:text("✓  " .. pr.ok, 17))
+                table.insert(t, self:text("✗  " .. pr.bad, 17, { color = GRAY }))
+                table.insert(t, self:rich(pr.note, 17, nil, { color = GRAY })) -- notes may mark words in *bold*
                 table.insert(t, self:gap(8))
             end
         end
@@ -148,7 +152,7 @@ function Journey:showDeep(p, refight, page)
         return self:render("Học kỹ hơn", p.name, function() self:showLesson(p, refight) end, { self:card(body) },
             self:buttons(buttons, 2, 60))
     end
-    if page == 1 and screen(nil, { back, start }) >= 0 then return self:lockTaps(0.6) end
+    if page == 1 and #(d.pairs or {}) <= 2 and screen(nil, { back, start }) >= 0 then return self:lockTaps(0.6) end
     if page == 1 then
         screen(1, { back, { text = "Thêm ví dụ  ›", font_size = 20, primary = true,
             callback = self:unlocked(function() self:showDeep(p, refight, 2) end) } })
@@ -250,7 +254,7 @@ function Journey:fightQuestion(step)
     local label = f.challenge and string.format("Thử thách %d/%d  ·  %s  ·  %s", f.i, #f.steps, src.level and "Mở rộng" or "Ôn mẫu câu", kind_label(src.kind))
         or step.warm and string.format("%s %d/%d  ·  sai không mất tim", step.more and "Luyện thêm" or "Khởi động", same_at, same_n)
         or string.format("%s  ·  câu %d/%d", kind_label(src.kind), f.i - warm_n, #f.steps - warm_n)
-    local hint = self:chip("Gợi ý: nghĩa câu  ›", 15)
+    local hint = self:chip("Gợi ý: nghĩa câu  ›", 15, { tall = true })
     local head = HorizontalGroup:new{ align = "center",
         self:text(label, 15, { color = GRAY, width = self.inner_w - hint:getSize().w }),
         Tap:new{ callback = function() if not self.answer_lock then self:fightHint(src) end end, hint },
@@ -259,22 +263,22 @@ function Journey:fightQuestion(step)
     local text = src.kind == "TÌM LỖI SAI" and self:rich((src.q:gsub("_(.-)_", "*%1*")), size, nil, { serif = true })
         or self:text(src.q, size, { serif = true })
     local labels, rows = {}, {}
-    for n, opt in ipairs(q.options) do labels[n] = string.char(64 + n) .. ".  " .. opt end
-    local fsizes = answer_fonts(self, labels, 20, 18)
+    for n, opt in ipairs(q.options) do labels[n] = opt end
     local per_row = 2 -- options too long for two lines in half the width (whole sentences): one per row
     local maxw = math.floor((self.card_w - px(10)) / 2) - 2 * px(14)
     for _, l in ipairs(labels) do
-        if C.TextWidget:new{ text = l, face = C.Font:getFace("cfont", 18) }:getSize().w > 1.8 * maxw then per_row = 1 end
+        if not C.two_lines(l, maxw) then per_row = 1 end
     end
     for n in ipairs(q.options) do
-        rows[n] = { text = labels[n], align = "left", font_size = per_row == 1 and 18 or fsizes[n], font_bold = false,
+        rows[n] = { text = labels[n], align = "left", font_size = 19, font_bold = false,
             callback = self:unlocked(function() self:onFight(step, n) end) }
     end
-    local pic = #src.q > 200 and 0.2 or self.layout.pic -- a reading passage needs the room
+    local pic = #src.q > 200 and 0.2 or (per_row == 1 and 0.6 or 1) * self.layout.pic -- a passage, or one option a row, needs the room
     self.pending_lookup = src.q .. " " .. table.concat(q.options or {}, " ") -- hold: look up its words
+    self.spring_after = 1 -- the spare height under the boss: the question stays by its answers (review 2/12)
     self:render(f.challenge and "Thử thách ngày" or step.warm and "Khởi động" or "Đánh boss mẫu câu", f.p.name, function() self:quitFight() end, {
         self:card({ self:picture(nil, math.floor(bw * pic), nil, nil, nil, nil, nil,
-            not step.warm and self:bossHud(f.hp, f.hp_max, f.hearts, L.HEARTS) or nil, f.p.boss) }, { pad = 0 }),
+            not step.warm and self:bossHud(f.hp, f.hp_max, f.hearts, L.HEARTS) or nil, f.p.boss) }, { pad = 0, bare = true }), -- the square art on the page, no frame around blank sides
         self:card(flash and { self:note(flash, tap), self:gap(8), head, self:gap(10), text } or { head, self:gap(10), text }),
     }, self:buttons(rows, per_row, per_row == 1 and 64 or 78))
     self:lockTaps()
@@ -312,7 +316,7 @@ function Journey:onFight(step, choice)
     end
     f.hearts, f.misses = f.hearts - 1, f.misses + 1
     table.insert(f.missed, q.src.id)
-    self:fightExplain(step, choice, f.hearts > 0 and "Sai rồi  ·  bạn −1 tim" or "Sai rồi  ·  hết tim")
+    self:fightExplain(step, choice, f.hearts > 0 and "Chưa đúng  ·  −1 tim" or "Chưa đúng  ·  hết tim")
 end
 
 -- Xếp câu: the Vietnamese sentence; tap the English chunks in order (the last one can be taken back). Done when all
@@ -335,7 +339,7 @@ function Journey:buildQuestion(step)
         self:gap(8),
         self:text("Viết câu này bằng tiếng Anh:", 15, { color = GRAY }),
         self:text(b.vi, 21, { bold = true }),
-        self:gap(12),
+        self:gap(12), -- takes the spare height (render: self.stretch), so the slot sits right above the chips (review 6)
         FrameContainer:new{ bordersize = 0, radius = px(10), padding = px(12), background = Blitbuffer.COLOR_GRAY_E,
             self:text(#built > 0 and table.concat(built, " ") or "Chạm các cụm bên dưới theo đúng thứ tự…", 21,
                 { width = w, color = #built == 0 and GRAY or nil, serif = #built > 0, bg = Blitbuffer.COLOR_GRAY_E }) },
@@ -352,8 +356,8 @@ function Journey:buildQuestion(step)
         self:buttons({ { text = "‹  Bỏ cụm cuối", font_size = 18, enabled = #step.placed > 0,
             callback = self:unlocked(function() table.remove(step.placed); self:buildQuestion(step) end) } }, 1, 52),
     })
-    self:render("Khởi động", f.p.name, function() self:quitFight() end, {
-        self:card({ self:picture(nil, math.floor((self.card_w - 2 * Size.border.thin) * 0.2), nil, nil, nil, nil, nil, nil, f.p.boss) }, { pad = 0 }),
+    self.stretch = body[5]
+    self:render("Khởi động", f.p.name, function() self:quitFight() end, { -- Xếp câu: the sentence only, no picture (review 2/12)
         self:card(body),
     }, bottom)
     self:lockTaps(0.3)
@@ -452,8 +456,8 @@ function Journey:finishFight(won)
         table.insert(cards, self:card({ self:text("★  Thành tích mới: " .. a[2], 19, { bold = true, align = "center" }) }))
     end
     local rows = won and {
-        { text = "Mẫu câu khác", font_size = 19, callback = function() self:showPatterns() end },
-        { text = "Về trang chính  ›", font_size = 20, primary = true, callback = function() self:showHome() end },
+        { text = "Về trang chính", font_size = 19, callback = function() self:showHome() end },
+        { text = "Mẫu câu khác  ›", font_size = 20, primary = true, callback = function() self:showPatterns() end }, -- the next step leads
     } or {
         { text = "Về trang chính", font_size = 19, callback = function() self:showHome() end },
         { text = "Đọc lại bài học  ›", font_size = 20, primary = true, callback = function() self:showLesson(p, (s.stars or 0) > 0) end },

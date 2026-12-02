@@ -13,7 +13,6 @@ local Streak = C.Streak
 local GRAY = C.GRAY
 local px = C.px
 local thousands = C.thousands
-local answer_fonts = C.answer_fonts
 local Tap = C.Tap
 local Journey = C.Journey
 
@@ -68,13 +67,13 @@ function Journey:showReading(page)
     if #(self.MK or {}) > 0 then -- Bài luyện | Đề thi thử
         top = { self:tabs({ { text = "Bài luyện", active = true, callback = function() end }, { text = "Đề thi thử", callback = function() self:showMocks() end } }, 46, 17) }
     end
-    self:render("Luyện đọc", string.format("Đã đọc %d/%d bài  ·  trang %d/%d", read, #list, page, pages), function() self:showHome() end, {
+    self:render("Luyện đọc", string.format("Đã đọc %d/%d bài", read, #list), function() self:showHome() end, {
         top[1] or self:gap(0),
         self:card({ self:text("Bài ngắn kiểu IELTS/TOEFL: đọc lướt tìm ý, tìm chi tiết, đoán nghĩa từ. Mỗi bài 5 câu, câu nào cũng có "
             .. "giải thích và dẫn chứng; cuối bài có bản dịch.", 16, { color = GRAY }) }),
         self:list(rows, 64),
-    }, self:buttons({ go("‹  Trước", math.max(1, page - 1)), go("Sau  ›", math.min(pages, page + 1)),
-        { text = "Đọc bài tiếp  ›", font_size = 19, primary = true, callback = function() self:startReading(nxt) end } }, 3, 56))
+    }, self:pager(page, pages, function(p) self:showReading(p) end,
+        { { text = "Đọc bài tiếp  ›", primary = true, callback = function() self:startReading(nxt) end } }))
 end
 
 function Journey:startReading(r)
@@ -130,24 +129,23 @@ function Journey:readQuestion(i)
     if i then f.i = i end
     local q = f.r.qs[f.i]
     if not q then return self:finishReading() end
-    local back = self:chip("Xem bài đọc  ›", 15)
+    local back = self:chip("Xem bài đọc  ›", 15, { tall = true })
     local head = HorizontalGroup:new{ align = "center",
         self:text(string.format("Câu %d/%d  ·  %s", f.i, #f.r.qs, q.kind), 15, { color = GRAY, width = self.inner_w - back:getSize().w }),
         Tap:new{ callback = function() if not self.answer_lock then self:readPassage(true) end end, back },
     }
     local labels, rows = {}, {}
     local tfng = #q.options == 3
-    for n, opt in ipairs(q.options) do labels[n] = tfng and opt or (string.char(64 + n) .. ".  " .. opt) end
+    for n, opt in ipairs(q.options) do labels[n] = opt end
     local per_row = tfng and 3 or 2
-    local fsizes = answer_fonts(self, labels, 20, 18)
     if not tfng then -- an option too long for two lines in half the width (a whole sentence): one option per row
         local maxw = math.floor((self.card_w - px(10)) / 2) - 2 * px(14)
         for _, l in ipairs(labels) do
-            if C.TextWidget:new{ text = l, face = C.Font:getFace("cfont", 18) }:getSize().w > 1.8 * maxw then per_row = 1 end
+            if not C.two_lines(l, maxw) then per_row = 1 end
         end
     end
     for n in ipairs(q.options) do
-        rows[n] = { text = labels[n], align = not tfng and "left" or nil, font_size = per_row == 1 and 18 or (tfng and 19 or fsizes[n]),
+        rows[n] = { text = labels[n], align = not tfng and "left" or nil, font_size = 19,
             font_bold = tfng, callback = self:unlocked(function() self:readAnswer(n) end) }
     end
     self.pending_lookup = q.q .. " " .. table.concat(q.options, " ") -- hold: look up its words

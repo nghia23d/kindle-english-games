@@ -24,7 +24,7 @@ local built -- the journey, built on the first open: the data doesn't change whi
 
 function Journey:init()
     self.w, self.h = Screen:getWidth(), Screen:getHeight()
-    self.card_w = self.w - 2 * Size.padding.large
+    self.card_w = self.w - 2 * C.px(16) -- a 16 margin, as Trang chủ (review 2/12)
     self.inner_w = self.card_w - 2 * (Size.padding.large + Size.border.thick)
     self.dimen = Geom:new{ x = 0, y = 0, w = self.w, h = self.h }
     if Device:hasKeys() then
@@ -83,12 +83,12 @@ function Journey:welcome()
         self.st.v2, self.st.v3 = true, true
         self:save()
         local old = next(self.st.words) ~= nil or self.st.xp > 0
-        UIManager:show(InfoMessage:new{ text = (old and "Hành Trình Tiếng Anh có cách học mới:\n" or "Chào mừng bạn đến với Hành Trình Tiếng Anh!\n")
-            .. "• Gặp từ mới thì đoán nghĩa trước, rồi xem thẻ từ.\n"
-            .. "• Mỗi ngày 10 từ mới (ít hơn khi có nhiều từ cần ôn), muốn học thêm bao nhiêu cũng được. Ôn tập mỗi từ 1–2 lần, xáo ngẫu nhiên.\n• Học khoảng 20 từ là đánh một boss.\n"
-            .. string.format("• %d chặng theo chủ đề, mỗi chặng có một bức tranh riêng. Thấy dễ thì chạm ô Boss để vượt chặng.", #self.maps)
-            .. (old and "\n\nTừ đã học, điểm và chuỗi ngày của bạn vẫn giữ nguyên." or ""),
-            dismiss_callback = function() self:askGoal() end }) -- a heavy day's question comes after the note
+        UIManager:show(InfoMessage:new{ low = true, text = (old and "Hành Trình Tiếng Anh có cách học mới:\n" or "Chào mừng bạn đến với Hành Trình Tiếng Anh!\n")
+            .. "• Gặp từ mới: đoán nghĩa trước, rồi xem thẻ từ.\n"
+            .. "• Mỗi ngày 10 từ mới, ôn mỗi từ 1–2 lần; muốn học thêm cứ học.\n"
+            .. "• Thấy dễ thì chạm ô Boss để vượt chặng."
+            .. (old and "\nTừ đã học, điểm và chuỗi ngày vẫn giữ nguyên." or ""),
+            dismiss_callback = function() self:askGoal() end }) -- under the picture; a heavy day's question comes after it
         return true
     end
     if not self.st.v3 then -- the two games became one (28/11/2026): what changed, once

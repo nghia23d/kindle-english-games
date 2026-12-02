@@ -4,7 +4,7 @@
 local C = require("vq_ui_common")
 local L = require("vq_logic")
 local UIManager = require("ui/uimanager")
-local InfoMessage = require("ui/widget/infomessage")
+local InfoMessage = require("vq_note") -- the game's own message (review 2/12)
 local Journey = C.Journey
 local GRAY = C.GRAY
 
@@ -50,7 +50,7 @@ function Journey:showWeek(last)
         table.insert(body, self:text("Mẫu câu hay sai", 14, { bold = true, color = GRAY }))
         table.insert(body, self:list(rows, 60))
     end
-    local bottom = { { text = "Trang chính", font_size = 19, callback = function() self:showHome() end } }
+    local bottom = { { text = "Về trang chính", font_size = 19, callback = function() self:showHome() end } }
     if w.weak > 0 then
         table.insert(bottom, { text = string.format("Ôn từ hay quên  ·  %d  ›", math.min(w.weak, L.WEAK_SESSION)), font_size = 19,
             primary = true, callback = function() self:startWeakReview() end })

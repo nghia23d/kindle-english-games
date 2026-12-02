@@ -39,8 +39,17 @@ local hgroup = C.hgroup
 ---- building blocks ----------------------------------------------------------------------------------------
 
 -- Wrapped text. opts: width, bold, align, color, serif (Noto Serif: titles and English content)
+-- One type scale (review 2/12): 14 labels · 17 secondary · 19 body · 22 titles · 30 prompts; the big word (≥35) as asked
+local function snap(s)
+    if s <= 15 then return 14 elseif s <= 17 then return 17 elseif s <= 20 then return 19 elseif s <= 27 then return 22
+    elseif s <= 34 then return 30 end
+    return s
+end
+C.snap = snap
+
 function Journey:text(str, size, opts)
     opts = opts or {}
+    size = opts.exact and size or snap(size)
     return TextBoxWidget:new{
         text = str, width = opts.width or self.inner_w, face = opts.serif and serif(size, opts.bold) or Font:getFace("cfont", size),
         bold = not opts.serif and opts.bold, alignment = opts.align or "left", fgcolor = opts.color,
@@ -76,13 +85,17 @@ end
 function Journey:chip(str, size, opts)
     opts = opts or {}
     local dark, small = opts.invert, opts.small
-    return FrameContainer:new{
+    local f = FrameContainer:new{
         bordersize = Size.border.thin, color = dark and Blitbuffer.COLOR_BLACK or EDGE, radius = px(small and 10 or 18),
         padding = small and px(3) or px(5), padding_left = small and px(8) or px(14), padding_right = small and px(8) or px(14),
         background = dark and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE,
-        TextWidget:new{ text = str, face = Font:getFace("cfont", size), bold = true, padding = 0,
+        TextWidget:new{ text = str, face = Font:getFace("cfont", snap(size)), bold = true, padding = 0,
             fgcolor = dark and Blitbuffer.COLOR_WHITE or nil },
     }
+    if opts and opts.tall then -- a chip that is a button: a 44-high tap area (review 2/12)
+        return CenterContainer:new{ dimen = Geom:new{ w = f:getSize().w, h = math.max(px(44), f:getSize().h) }, f }
+    end
+    return f
 end
 
 -- A thin gray rule across the card's inside
@@ -91,9 +104,12 @@ function Journey:rule(width)
 end
 
 function Journey:art(rel, w, h)
-    local file = self.path and (self.path .. "/art/" .. rel)
+    local line_art = rel:find("^icons/") or rel:find("^badge/") or rel:find("^stamp/") -- these invert with the UI in night mode
+    local night = C.Screen and C.Screen.night_mode and not line_art -- night mode: the dimmed copy (art2/make_night.py)
+    local file = self.path and (self.path .. (night and "/art_night/" or "/art/") .. rel)
+    if night and not (file and lfs.attributes(file, "mode") == "file") then file = self.path .. "/art/" .. rel end
     if file and lfs.attributes(file, "mode") == "file" then
-        return ImageWidget:new{ file = file, width = w, height = h, scale_factor = 0 }
+        return ImageWidget:new{ file = file, width = w, height = h, scale_factor = 0, original_in_nightmode = not line_art } -- night mode: pictures keep their colours (no negatives), line icons invert with the UI
     end
 end
 
@@ -107,6 +123,7 @@ end
 -- Sentence with the *word* in bold, wrapped to `width` (TextBoxWidget can't mix bold and regular text).
 function Journey:rich(str, size, width, opts)
     opts = opts or {}
+    size = opts.exact and size or snap(size)
     width = width or self.inner_w
     local face = opts.serif and serif(size) or Font:getFace("cfont", size)
     local bface = opts.serif and serif(size, true) or face
@@ -169,6 +186,11 @@ function Journey:buttons(entries, per_row, height, opts)
         table.insert(rows[r], b)
     end
     local box = VerticalGroup:new{ align = "left" }
+    -- one size for every action pill (review 2/12): 56 high, 19 bold (18 when 4 share a row); answers and tabs keep theirs
+    local answers = false
+    for _, b in ipairs(entries) do if b.align == "left" then answers = true end end
+    local action = not (opts.tab or opts.keep or answers) and (height or 64) < 70
+    if action then height = 56 end
     local total = px(height or 64)
     local pad = Size.padding.button
     for r, row in ipairs(rows) do
@@ -185,8 +207,16 @@ function Journey:buttons(entries, per_row, height, opts)
                 padding_h = b.align == "left" and px(14) or px(6), align = b.align,
                 bordersize = border, radius = b.align == "left" and px(12) or math.floor(total / 2),
                 background = dark and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE, -- set: KOReader then keeps the round corners
-                text_font_size = b.font_size or 19, text_font_bold = b.font_bold ~= false, avoid_text_truncation = true,
+                text_font_size = action and (per_row >= 4 and 18 or 19) or b.font_size or 19, text_font_bold = b.font_bold ~= false,
+                avoid_text_truncation = true,
             }
+            if b.align == "left" then -- an answer too long for one line: 2 lines at its own size, with a line gap (KOReader's
+                local f, mw = Font:getFace("cfont", btn.text_font_size), btn.label_container.dimen.w -- button shrinks it, gapless)
+                if TextWidget:new{ text = b.text, face = f, bold = btn.text_font_bold }:getSize().w > mw then
+                    btn.label_widget = TextBoxWidget:new{ text = b.text, face = f, bold = btn.text_font_bold, width = mw, line_height = 0.3, alignment = "left" }
+                    btn.label_container[1] = btn.label_widget
+                end
+            end
             if dark then btn.label_widget.fgcolor = Blitbuffer.COLOR_WHITE else btn.frame.color = EDGE end
             table.insert(hg, btn)
         end
@@ -208,13 +238,13 @@ function Journey:list(entries, height, size)
         if i > 1 then table.insert(box, LineWidget:new{ dimen = Geom:new{ w = inner, h = Size.line.thin }, background = LINE }) end
         if b.title then -- a two-line row (DESIGN.md lists): serif title, gray line under it, status on the right, ›
             local right = {}
-            if b.right then right = { TextWidget:new{ text = b.right, face = Font:getFace("cfont", 16), fgcolor = GRAY }, HorizontalSpan:new{ width = px(12) } } end
-            local chev = TextWidget:new{ text = "›", face = Font:getFace("cfont", 24), fgcolor = GRAY }
+            if b.right then right = { TextWidget:new{ text = b.right, face = Font:getFace("cfont", 14), fgcolor = GRAY }, HorizontalSpan:new{ width = px(12) } } end
+            local chev = TextWidget:new{ text = "›", face = Font:getFace("cfont", 22), fgcolor = GRAY }
             local rw = chev:getSize().w + (right[1] and right[1]:getSize().w + px(12) or 0)
             local lw = inner - px(32) - rw - px(12)
             local left = VerticalGroup:new{ align = "left",
-                TextWidget:new{ text = b.title, face = serif(b.title_size or 20, true), max_width = lw } }
-            if b.sub then table.insert(left, TextWidget:new{ text = b.sub, face = Font:getFace("cfont", 15), fgcolor = GRAY, max_width = lw }) end
+                TextWidget:new{ text = b.title, face = serif(b.title_size or 19, b.title_bold), max_width = lw } }
+            if b.sub then table.insert(left, TextWidget:new{ text = b.sub, face = Font:getFace("cfont", 14), fgcolor = GRAY, max_width = lw }) end
             local line = hgroup({ HorizontalSpan:new{ width = px(16) }, left, HorizontalSpan:new{ width = lw - left:getSize().w + px(12) } })
             for _, w in ipairs(right) do table.insert(line, w) end
             table.insert(line, chev)
@@ -237,14 +267,39 @@ function Journey:list(entries, height, size)
     return group
 end
 
--- Tabs in a row: the selected one is a black pill, the others plain text. items: { text, active, callback }
-function Journey:tabs(items, height, size, width)
-    local entries = {}
-    for i, it in ipairs(items) do
-        entries[i] = { text = it.text, callback = it.callback, primary = it.active or false, plain = not it.active,
-            font_size = size or 17, font_bold = it.active or false }
+-- One pager for every list (review 2/12): optional actions on the left, then ‹  p / n  › on the right, as Trang chủ's.
+-- Hold ‹ or › to jump 10 pages. go(p) shows page p. One page: only the actions.
+function Journey:pager(page, pages, go, left)
+    left = left or {}
+    if pages <= 1 then return #left > 0 and self:buttons(left, #left, 56) or nil end
+    local bw, lw = px(56), px(104)
+    local pw = 2 * bw + lw
+    local row = HorizontalGroup:new{ align = "center" }
+    if #left > 0 then
+        table.insert(row, self:buttons(left, #left, 56, { width = self.card_w - pw - px(12) }))
+        table.insert(row, HorizontalSpan:new{ width = px(12) })
+    else
+        table.insert(row, HorizontalSpan:new{ width = self.card_w - pw })
     end
-    return self:buttons(entries, #entries, height or 46, { gap = px(4), width = width })
+    local function round(t, p, far)
+        return self:buttons({ { text = t, callback = function() if p ~= page then go(p) end end, hold_callback = function() go(far) end } },
+            1, 56, { width = bw })
+    end
+    table.insert(row, round("‹", math.max(1, page - 1), math.max(1, page - 10)))
+    table.insert(row, CenterContainer:new{ dimen = Geom:new{ w = lw, h = bw },
+        TextWidget:new{ text = string.format("%d / %d", page, pages), face = Font:getFace("cfont", 19), bold = true } })
+    table.insert(row, round("›", math.min(pages, page + 1), math.min(pages, page + 10)))
+    return row
+end
+
+-- Tabs in a row: the selected one is a black pill, the others plain text. items: { text, active, callback }
+function Journey:tabs(items, height, size, width, quiet)
+    local entries = {}
+    for i, it in ipairs(items) do -- quiet: a second row of tabs, the chosen one bold and underlined by a black pill's absence
+        entries[i] = { text = quiet and it.active and ("•  " .. it.text) or it.text, callback = it.callback, primary = (not quiet) and it.active or false,
+            plain = quiet or not it.active, font_size = size or 17, font_bold = it.active or false }
+    end
+    return self:buttons(entries, #entries, height or 46, { gap = px(4), width = width, tab = true })
 end
 
 -- The main screens a tap away, at the bottom: small line icons over their names. items: { icon, text, callback }
@@ -299,11 +354,12 @@ function Journey:render(title, subtitle, back, children, bottom, refresh)
     local page = vgroup({
         FrameContainer:new{ bordersize = 0, padding = 0, margin = 0, background = Blitbuffer.COLOR_WHITE, -- title stays on plain white
             TitleBar:new{
-                width = self.w, fullscreen = true, title = title, subtitle = subtitle, title_face = serif(22, true),
-                with_bottom_line = true, close_callback = back, show_parent = self,
+                width = self.w, fullscreen = true, title = title, subtitle = subtitle, title_face = serif(22, true), subtitle_face = Font:getFace("cfont", 17),
+                with_bottom_line = false, close_callback = back, show_parent = self, -- white space, not a thick rule (review 2/12)
             } },
-        self:gap(8),
+        self:gap(12),
     }, "center")
+    self.top_h = page[1]:getSize().h -- the title bar: a popup blanks the page below it (review 8)
     for _, c in ipairs(children) do
         table.insert(page, c)
         table.insert(page, self:gap(8))
@@ -311,9 +367,26 @@ function Journey:render(title, subtitle, back, children, bottom, refresh)
     local free = 0
     page:resetLayout()
     free = self.h - page:getSize().h
+    local spring = self.spring_after -- a screen can put the spare height after its child n (question screens: after the
+    self.spring_after = nil           -- picture, so the question sits on its answers)
+    local stretch = self.stretch -- or a screen's own span inside its card takes it (Xếp câu: the answer slot sits on the chips)
+    self.stretch = nil
     if bottom then
         free = free - bottom:getSize().h - Size.padding.large
-        if free > 0 then table.insert(page, VerticalSpan:new{ width = free }) end
+        local grow = spring and children[spring + 1] -- the card after the picture takes the spare height, its content centred
+        if free > 0 and stretch then
+            stretch.width = stretch.width + free
+            for _, c in ipairs(children) do if c[1] and c[1].resetLayout then c[1]:resetLayout() end end
+            page:resetLayout()
+        elseif free > 0 and grow and grow[1] and grow[1].resetLayout then
+            table.insert(grow[1], 1, VerticalSpan:new{ width = math.floor(free / 2) })
+            table.insert(grow[1], VerticalSpan:new{ width = free - math.floor(free / 2) })
+            grow[1]:resetLayout()
+            page:resetLayout()
+        elseif free > 0 then
+            if spring and spring < #children then table.insert(page, 2 + 2 * spring + 1, VerticalSpan:new{ width = free })
+            else table.insert(page, VerticalSpan:new{ width = free }) end
+        end
         table.insert(page, bottom)
         page:resetLayout()
     end
@@ -345,7 +418,7 @@ function Journey:stats(items)
     for i, it in ipairs(items) do
         if i > 1 then table.insert(row, LineWidget:new{ dimen = Geom:new{ w = Size.line.thin, h = px(56) }, background = LINE }) end
         table.insert(row, vgroup({
-            self:text(it[1], 28, { bold = true, align = "center", width = w - Size.line.thin }),
+            self:text(it[1], 30, { bold = true, align = "center", width = w - Size.line.thin }),
             self:text(it[2], 14, { align = "center", width = w - Size.line.thin, color = GRAY }),
         }, "center"))
     end
@@ -353,8 +426,8 @@ function Journey:stats(items)
 end
 
 function Journey:bar(ratio, width, height)
-    return ProgressWidget:new{ width = width or self.inner_w, height = height or px(10), percentage = math.max(0, math.min(1, ratio)),
-        fillcolor = Blitbuffer.COLOR_BLACK, bordercolor = EDGE, bordersize = Size.border.thin, radius = px(4), margin_h = 0, margin_v = 0 }
+    return ProgressWidget:new{ width = width or self.inner_w, height = height or px(6), percentage = math.max(0, math.min(1, ratio)),
+        fillcolor = Blitbuffer.COLOR_BLACK, bgcolor = Blitbuffer.COLOR_GRAY_D, bordersize = 0, radius = px(3), margin_h = 0, margin_v = 0 } -- as Trang chủ's
 end
 
 -- A boss fight's state as two small panels in the picture's top corners (the art stays visible between them):
@@ -363,10 +436,12 @@ function Journey:bossHud(hp, hp_max, hearts, hearts_max)
     local w = px(120)
     local function side(label, cur, max)
         cur = math.max(0, cur)
-        return FrameContainer:new{ bordersize = Size.border.thin, radius = Size.radius.window, padding = px(3),
-            padding_left = px(6), padding_right = px(6), background = Blitbuffer.COLOR_WHITE,
-            vgroup({ self:text(string.format("%s  %d/%d", label, cur, max), 12, { bold = true, width = w }),
-                VerticalSpan:new{ width = px(2) }, self:bar(cur / math.max(1, max), w, px(8)) }) }
+        return FrameContainer:new{ bordersize = 0, radius = px(14), padding = px(4), padding_left = px(10), padding_right = px(10),
+            background = Blitbuffer.COLOR_BLACK, vgroup({ -- a small black corner pill, no frame (review 2/12)
+                self:text(string.format("%s  %d/%d", label, cur, max), 14, { bold = true, width = w, color = Blitbuffer.COLOR_WHITE, bg = Blitbuffer.COLOR_BLACK }),
+                VerticalSpan:new{ width = px(3) },
+                ProgressWidget:new{ width = w, height = px(4), percentage = math.max(0, math.min(1, cur / math.max(1, max))),
+                    fillcolor = Blitbuffer.COLOR_WHITE, bgcolor = Blitbuffer.COLOR_GRAY_5, bordersize = 0, radius = px(2), margin_h = 0, margin_v = 0 } }) }
     end
     local l, r = side("Boss", hp, hp_max), side("Tim", hearts, hearts_max)
     local gap = self.card_w - 2 * Size.border.thin - 2 * px(10) - l:getSize().w - r:getSize().w
@@ -376,7 +451,7 @@ end
 -- The last answer's note ("✓ Đúng · word = meaning"), at the top of the question card instead of on the picture;
 -- with tap, a "›" that shows the last sentence again.
 function Journey:note(flash, tap)
-    local t = self:text(flash[1] .. (tap and "  ›" or ""), 15, { bold = true })
+    local t = TextWidget:new{ text = flash[1] .. (tap and "  ›" or ""), face = Font:getFace("cfont", 14), fgcolor = GRAY, max_width = self.inner_w } -- one quiet line
     return tap and Tap:new{ callback = tap, t } or t
 end
 
@@ -479,18 +554,19 @@ function Journey:missionsGrid(no_tip)
         challenge = function() self:startChallenge() end,
     }
     local col_w = math.floor((self.inner_w - px(16)) / 2)
-    local function cell(m) -- one mission: ○ to do (› when a tap starts it), ✓ done in gray
+    local function cell(m) -- one mission, a 48-high tap area: ○ to do (› when a tap starts it), ✓ done in gray (review 2/12)
         if not m then return HorizontalSpan:new{ width = col_w } end
         local act = not m.done and go[m.id]
-        local t = self:text((m.done and "✓  " or "○  ") .. m.text .. (act and "  ›" or ""), 15,
-            { bold = act and true or false, width = col_w, color = m.done and GRAY or nil })
-        return act and Tap:new{ callback = act, t } or t
+        local t = self:text((m.done and "✓  " or "○  ") .. m.text .. (act and "  ›" or ""), 16,
+            { width = col_w, color = m.done and GRAY or nil })
+        local box = LeftContainer:new{ dimen = Geom:new{ w = col_w, h = math.max(px(48), t:getSize().h) }, t }
+        return act and Tap:new{ callback = act, box } or box
     end
     local done = 0
     for _, m in ipairs(ms) do if m.done then done = done + 1 end end
     local n = Streak.current() -- the streak (shared by the games) and the missions in one card
     local fs = px(28)
-    local flame = self:art("streak/flame.png", fs, fs)
+    local flame = self:art("icons/flame.png", fs, fs) or self:art("streak/flame.png", fs, fs) -- a line icon, as the nav bar's
     local right = string.format("Nhiệm vụ %d/%d%s", done, #ms, done == #ms and string.format("  ·  +%d", L.XP.missions) or "")
     local rw = TextWidget:new{ text = right, face = Font:getFace("cfont", 15), padding = 0 }:getSize().w + px(4)
     return vgroup({
@@ -498,9 +574,9 @@ function Journey:missionsGrid(no_tip)
             self:text(n > 0 and string.format("%d ngày liên tiếp", n) or "Bắt đầu chuỗi ngày!", 16,
                 { bold = true, width = self.inner_w - fs - px(8) - rw }),
             self:text(right, 15, { color = GRAY, width = rw, align = "right" }) }),
-        self:gap(10),
+        self:gap(4),
         hgroup({ cell(ms[1]), HorizontalSpan:new{ width = px(16) }, cell(ms[2]) }, "top"),
-        self:gap(8),
+        self:rule(self.inner_w),
         hgroup({ cell(ms[3]), HorizontalSpan:new{ width = px(16) }, cell(ms[4]) }, "top"),
         done == 0 and not no_tip and self:gap(8) or nil,
         done == 0 and not no_tip and self:text("Ít thời gian? Làm một nhiệm vụ cũng giữ chuỗi ngày.", 14, { color = GRAY }) or nil,
@@ -547,8 +623,8 @@ function Journey:testNode(ci, k)
         return
     end
     UIManager:show(ConfirmBox:new{
-        text = string.format("Đánh boss vượt chặng: %d câu về các từ chưa học của chặng.\nĐúng %d/%d câu là qua chặng luôn. "
-            .. "Từ bạn trả lời đúng sẽ ôn lại sau 4 ngày, từ trả lời sai thì ôn ngày mai.", n, L.need(n, L.SKIP_PASS), n),
+        text = string.format("Đánh boss vượt chặng: %d câu, đúng %d câu là qua.\nTừ đúng ôn lại sau 4 ngày, từ sai ôn ngày mai.",
+            n, L.need(n, L.SKIP_PASS)),
         ok_text = "Làm bài", cancel_text = "Để sau", ok_callback = function() self:startTest(ci, true) end,
     })
 end

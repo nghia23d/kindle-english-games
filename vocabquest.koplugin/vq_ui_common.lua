@@ -4,7 +4,7 @@ local Blitbuffer = require("ffi/blitbuffer")
 local Button = require("ui/widget/button")
 local ButtonTable = require("ui/widget/buttontable")
 local CenterContainer = require("ui/widget/container/centercontainer")
-local ConfirmBox = require("ui/widget/confirmbox")
+local ConfirmBox = require("vq_note"):extend{ kind = "ConfirmBox" } -- the game's own: a Note with two pills (review 7)
 local DataStorage = require("datastorage")
 local Device = require("device")
 local Dispatcher = require("dispatcher")
@@ -15,7 +15,7 @@ local GestureRange = require("ui/gesturerange")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local ImageWidget = require("ui/widget/imagewidget")
-local InfoMessage = require("ui/widget/infomessage")
+local InfoMessage = require("vq_note") -- the game's own message (review 2/12)
 local InputContainer = require("ui/widget/container/inputcontainer")
 local InputDialog = require("ui/widget/inputdialog")
 local LuaSettings = require("luasettings")
@@ -54,6 +54,7 @@ local SOFT = Blitbuffer.COLOR_GRAY_9 -- card borders (DESIGN.md: soft lines, whi
 local EDGE = Blitbuffer.COLOR_GRAY_7 -- button borders: a little darker, so a tappable thing reads as one
 local LINE = Blitbuffer.COLOR_GRAY_D -- separators between list rows
 math.randomseed(os.time())
+
 local function px(n) return Screen:scaleBySize(n) end
 -- Noto Serif (bundled with KOReader) for titles and English content, like a printed book; Noto Sans if it is missing
 local function serif(size, bold)
@@ -65,27 +66,13 @@ local function shuffle(t)
     for i = #t, 2, -1 do local j = math.random(i); t[i], t[j] = t[j], t[i] end
     return t
 end
--- Font sizes for the four answer buttons, all rendered at the same size: the largest size (from `size` down to `min`)
--- at which every label fits on one line; if some label is longer, everything is `min` and those long labels get
--- `min + 1`, which KOReader's button steps down once to `min` while wrapping them on 2 lines.
-local function answer_fonts(self, texts, size, min)
-    -- the width inside one of two answer pills (Journey:buttons: a gap of px(10), padding_h px(14), a thin border)
-    local max_w = math.floor((self.card_w - px(10)) / 2) - 2 * (px(14) + Size.border.thin)
-    local function width(t, s) return TextWidget:new{ text = t, face = Font:getFace("cfont", s), bold = false }:getSize().w end
-    for s = size, min, -1 do
-        local fits = true
-        for _, t in ipairs(texts) do
-            if width(t, s) > max_w then fits = false; break end
-        end
-        if fits then
-            local out = {}
-            for i = 1, #texts do out[i] = s end
-            return out
-        end
-    end
-    local out = {}
-    for i, t in ipairs(texts) do out[i] = width(t, min) > max_w and min + 1 or min end
-    return out
+-- Does an answer fit on 2 lines in a pill of inner width `width`, at 19 with the line gap Journey:buttons gives it?
+local ONE_LINE
+local function two_lines(text, width)
+    local function h(t) return TextBoxWidget:new{ text = t, face = Font:getFace("cfont", 19), width = width - 2 * Size.border.thin,
+        line_height = 0.3 }:getSize().h end
+    ONE_LINE = ONE_LINE or h("A")
+    return h(text) < 2.5 * ONE_LINE
 end
 -- A tappable area around any widget (rows with pictures and the matching tiles, which ButtonTable can't hold).
 local Tap = InputContainer:extend{ callback = nil }
@@ -140,6 +127,7 @@ return {
     ProgressWidget = ProgressWidget,
     Size = Size,
     TextBoxWidget = TextBoxWidget,
+    two_lines = two_lines,
     TextWidget = TextWidget,
     TitleBar = TitleBar,
     UIManager = UIManager,
@@ -165,7 +153,6 @@ return {
     thousands = thousands,
     stars = stars,
     shuffle = shuffle,
-    answer_fonts = answer_fonts,
     Tap = Tap,
     Journey = Journey,
     vgroup = vgroup,

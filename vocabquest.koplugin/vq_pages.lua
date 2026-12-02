@@ -37,7 +37,7 @@ function Journey:showMap(page)
         local learned, _, total = L.map_progress(self.st, m)
         local status = not open and "Chưa mở  ·  thắng boss chặng trước để mở" or passed and ("Đã qua  " .. stars(passed))
             or string.format("Đang học  ·  %d/%d từ", learned, total)
-        local ps = px(72)
+        local ps = px(88) -- the thumbnails are 220 px: sharp at this size (review 2/12)
         local tw = self.inner_w - ps - px(14)
         local pic = self:mapArt("thumb/", m, open and "" or "_off", ps, ps)
         local row = Tap:new{
@@ -71,14 +71,11 @@ function Journey:showMap(page)
     end
     local hard = #self.maps -- the first Nâng cao chặng
     for i, m in ipairs(self.maps) do if m.half == 2 then hard = i; break end end
-    local nav = { go("«  5", math.max(1, page - 5)), go("Trước", math.max(1, page - 1)), go("Sau", math.min(pages, page + 1)),
-        go("5  »", math.min(pages, page + 5)), -- one button jumps to the other half of the journey
-        page * per < hard and go("Nâng cao", math.ceil(hard / per)) or go("Cơ bản", 1), go("Đang học", here),
-        { text = "Về trang chính", font_size = 18, callback = function() self:showHome() end } }
+    local nav = { go("Đang học", here), page * per < hard and go("Nâng cao", math.ceil(hard / per)) or go("Cơ bản", 1) } -- jumps
     local done = 0
     for _, s in pairs(self.st.passed) do if s > 0 then done = done + 1 end end
-    self:render(string.format("Bản đồ  ·  trang %d/%d", page, pages), string.format("Đã qua %d/%d chặng", done, #self.maps),
-        function() self:showHome() end, rows, self:buttons(nav, 4, 54))
+    self:render("Bản đồ", string.format("Đã qua %d/%d chặng", done, #self.maps),
+        function() self:showHome() end, rows, self:pager(page, pages, function(p) self:showMap(p) end, nav))
 end
 
 function Journey:showAchievements(page)
@@ -87,7 +84,7 @@ function Journey:showAchievements(page)
     for i, a in ipairs(self.ach_list) do
         local has = self.st.ach[a[1]] ~= nil
         if has then got = got + 1 end
-        items[i] = { a[4] .. (has and ".png" or "_off.png"), a[2], a[3] }
+        items[i] = { a[4] .. (has and ".png" or "_off.png"), (a[2]:gsub(" (%S+)$", "\194\160%1")), a[3], has } -- _off: lines at GRAY_8; a no-break space keeps the last two words together
     end
     local pages = math.ceil(#items / per)
     page = math.max(1, math.min(page or 1, pages))
@@ -100,18 +97,14 @@ function Journey:showAchievements(page)
         local it = items[i]
         table.insert(row, vgroup({
             self:art(it[1], px(110), px(110)) or VerticalSpan:new{ width = px(110) },
-            self:text(it[2], 16, { bold = true, align = "center", width = cw - px(8) }),
-            self:text(it[3], 13, { align = "center", width = cw - px(8), color = GRAY }),
+            self:text(it[4] and ("✓ " .. it[2]) or it[2], 16, { bold = it[4], align = "center", width = cw - px(8), color = not it[4] and GRAY or nil }),
+            self:text(it[4] and it[3] or ("○ " .. it[3]), 14, { align = "center", width = cw - px(8), color = GRAY }),
         }, "center"))
         table.insert(row, HorizontalSpan:new{ width = px(8) })
     end
-    local nav = {}
-    if page > 1 then table.insert(nav, { text = "‹  Trước", callback = function() self:showAchievements(page - 1) end }) end
-    if page < pages then table.insert(nav, { text = "Sau  ›", callback = function() self:showAchievements(page + 1) end }) end
-    table.insert(nav, { text = "Tổng kết tuần  ›", callback = function() self:showWeek() end })
-    self:render(string.format("Thành tích  ·  %d/%d", got, #items), string.format("Trang %d/%d", page, pages),
+    self:render("Thành tích", string.format("Đã đạt %d/%d", got, #items),
         function() self:showHome() end, { self:card({ grid }, { pad = gpad, align = "center" }) },
-        self:buttons(nav, #nav, 58))
+        self:pager(page, pages, function(p) self:showAchievements(p) end, { { text = "Tổng kết tuần  ›", callback = function() self:showWeek() end } }))
 end
 
 -- A chặng's topic for the notebook's filter: a theme's parts ("Thân thể & thể chất 1", "… 2") are one topic.
@@ -173,7 +166,7 @@ function Journey:showNotebook(page, tab)
                 { text = "Tất cả", active = tab == "all", callback = function() self:showNotebook(1, "all") end },
                 { text = "Mới học", active = tab == "new", callback = function() self:showNotebook(1, "new") end },
                 { text = "Hay quên", active = tab == "weak", callback = function() self:showNotebook(1, "weak") end },
-            }, 42, 16),
+            }, 42, 17, nil, true), -- one black pill a screen: this second row is quiet (review 2/12)
         }
         if f.topic or f.q then -- what the list is filtered by, and one tap to clear it
             local what = {}
@@ -192,13 +185,11 @@ function Journey:showNotebook(page, tab)
             return { text = label, font_size = 19, callback = function() if p ~= pg then self:showNotebook(p, tab) end end,
                 hold_callback = function() self:showNotebook(label:find("‹") and math.max(1, pg - 10) or math.min(pages, pg + 10), tab) end }
         end
-        return self:render("Sổ tay", string.format("%d từ đã học  ·  %d từ đã thuộc  ·  trang %d/%d", learned, mastered, pg, pages),
+        return self:render("Sổ tay", string.format("%d từ đã học  ·  %d từ đã thuộc", learned, mastered),
             function() self:showHome() end, body,
-            self:buttons({
-                { text = f.topic and "Chủ đề ✓" or "Chủ đề", font_size = 18, font_bold = f.topic and true or false, callback = function() self:showTopics(1) end },
-                { text = f.q and "Tìm ✓" or "Tìm từ", font_size = 18, font_bold = f.q and true or false, callback = function() self:askSearch() end },
-                go("‹  Trước", math.max(1, pg - 1)), go("Sau  ›", math.min(pages, pg + 1)),
-            }, 4, 56))
+            self:pager(pg, pages, function(p) self:showNotebook(p, tab) end, {
+                { text = f.topic and "Chủ đề ✓" or "Chủ đề", font_bold = f.topic and true or false, callback = function() self:showTopics(1) end },
+                { text = f.q and "Tìm ✓" or "Tìm từ", font_bold = f.q and true or false, callback = function() self:askSearch() end } }))
     end
     for per = 10, 4, -1 do if screen(per) >= 0 then break end end -- as many rows as the screen holds
 end
@@ -231,9 +222,9 @@ function Journey:showTopics(page)
             callback = function() f.topic = e.topic or nil; self:showNotebook(1, f.tab) end })
     end
     local function go(label, p) return { text = label, font_size = 19, callback = function() if p ~= page then self:showTopics(p) end end } end
-    self:render("Sổ tay  ·  Chọn chủ đề", string.format("Trang %d/%d", page, pages), function() self:showNotebook(1, f.tab) end,
-        { self:list(rows, 58) }, self:buttons({ go("‹  Trước", math.max(1, page - 1)), go("Sau  ›", math.min(pages, page + 1)),
-            { text = "Quay lại", font_size = 19, primary = true, callback = function() self:showNotebook(1, f.tab) end } }, 3, 54))
+    self:render("Chọn chủ đề", "Sổ tay  ·  chỉ xem từ của một chủ đề", function() self:showNotebook(1, f.tab) end,
+        { self:list(rows, 58) }, self:pager(page, pages, function(p) self:showTopics(p) end,
+            { { text = "‹  Sổ tay", callback = function() self:showNotebook(1, f.tab) end } }))
 end
 
 -- Search the notebook: an English word or a Vietnamese meaning, accents optional; it runs on Tìm, not on every key.

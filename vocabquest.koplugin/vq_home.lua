@@ -100,23 +100,23 @@ function Journey:showHome()
     end
     -- MẪU CÂU: "●" when one waits (a due refight first, else the next open one): the button opens it, else the list
     local gp, gre = L.grammar_next(st, self.maps, self.G or {}, today)
-    local function screen(tight) -- tight 1: without the light-day note; 2: smaller gaps and picture (long texts)
+    local function screen(tight) -- tight 1: without the light-day note; 2: smaller gaps, no hint line; 3: a smaller picture
     local g = tight >= 2 and 6 or 12
     local hero = self:card({
-        self:picture(m, math.floor((self.card_w - 2 * Size.border.thin) * self.layout.pic * (tight >= 2 and 0.85 or 1))),
-        FrameContainer:new{ bordersize = 0, padding = Size.padding.large + px(4), padding_top = px(12), vgroup({
+        self:picture(m, math.floor((self.card_w - 2 * Size.border.thin) * self.layout.pic * (tight >= 3 and 0.85 or 1))), -- full width first (review 2/12)
+        FrameContainer:new{ bordersize = 0, padding = math.floor((self.card_w - 2 * Size.border.thin - self.inner_w) / 2), padding_top = px(12), vgroup({
             self:text(m.topic.name, 24, { bold = true, serif = true }),
             self:text(string.format("Chặng %d/%d  ·  %s", ci, #self.maps, line), 15, { color = GRAY }),
             self:gap(g),
             self:lessonPath(m, L.next_lesson(st, m), ci),
-            self:gap(10),
-            self:text(sub, 16, { color = GRAY }),
+            tight < 2 and self:gap(10) or nil,
+            tight < 2 and self:text(sub, 16, { color = GRAY }) or nil,
         }) },
     }, { pad = 0 })
     local nav = {
         { icon = "map", text = "Bản đồ", callback = function() self:showMap() end },
         { icon = "notebook", text = "Sổ tay", callback = function() self:showNotebook(1) end },
-        { icon = "pattern", text = gp and (gre and "Ôn mẫu câu" or "Mẫu câu mới") or "Mẫu câu", bold = gp and true,
+        { icon = "pattern", text = gp and ("● " .. (gre and "Ôn mẫu câu" or "Mẫu câu mới")) or "Mẫu câu", bold = false, -- ● marks something waiting; bold is for the current tab
             callback = function() if gp then self:showLesson(gp, gre) else self:showPatterns() end end },
         { icon = "trophy", text = "Thành tích", callback = function() self:showAchievements(1) end },
     }
@@ -139,6 +139,6 @@ function Journey:showHome()
             hi and string.format("  ·  còn %s điểm để lên hạng %s", thousands(hi - st.xp), next_rank) or ""),
         function() self:onClose() end, { hero }, bottom, "flashui")
     end
-    for tight = 0, 2 do if screen(tight) >= 0 then break end end
+    for tight = 0, 3 do if screen(tight) >= 0 then break end end
     if self.ready then self:askGoal() end -- a new day began while the game was open
 end
