@@ -5,6 +5,7 @@ local C = require("vq_ui_common")
 local Blitbuffer = C.Blitbuffer
 local FrameContainer = C.FrameContainer
 local HorizontalGroup = C.HorizontalGroup
+local HorizontalSpan = C.HorizontalSpan
 local InfoMessage = C.InfoMessage
 local Size = C.Size
 local UIManager = C.UIManager
@@ -108,7 +109,7 @@ function Journey:readPassage(back)
                 or { text = "Làm câu hỏi  ›", font_size = 20, primary = true, callback = self:unlocked(function() self:readQuestion(1) end) },
         }, 2, 60)
         self.pending_lookup = r.title .. " " .. table.concat(r.paras, " ") -- hold: look up its words
-        return self:render("Luyện đọc", back and string.format("Câu %d/%d", f.i, #r.qs) or "Đọc kỹ rồi làm 5 câu hỏi",
+        return self:render("Luyện đọc", back and r.title or "Đọc kỹ rồi làm 5 câu hỏi",
             function() self:quitReading() end, { self:card(body) }, bottom)
     end
     for size = 18, 15, -1 do -- the largest size at which the passage fits
@@ -123,17 +124,62 @@ function Journey:quitReading()
         ok_callback = function() self.read = nil; self:showHome() end })
 end
 
--- One question: its kind and number, "Xem bài đọc" to look back, the options (TRUE / FALSE / NOT GIVEN in one row).
+-- Under a reading question: one paragraph of the passage (a tap on it shows the next one) and one row of buttons: the
+-- whole passage, and the mock test's ‹ › between questions (review 2/12: no second pager). The screen's spare height
+-- holds the text the question is about. Returns the question screen's children; size nil: no room for a paragraph.
+function Journey:readingPane(qcard, paras, k, n, go, whole, prev, nxt)
+    local row = { { text = "Cả bài đọc  ›", callback = self:unlocked(whole) } }
+    if prev then table.insert(row, 1, prev); table.insert(row, nxt) end
+    local buttons = self:buttons(row, #row, 56)
+    local f = C.Font:getFace("cfont", 14)
+    if n == 0 then -- no paragraph fits whole: the first line of each, the passage a tap away (no empty band, review 2/12)
+        local lines = { self:text("Các đoạn  ·  chạm để đọc cả bài", 14, { color = GRAY }), self:gap(4) }
+        for j, p in ipairs(paras) do
+            if j > 1 then lines[#lines + 1] = self:gap(2) end
+            local mw, t = self.inner_w - px(40), p -- its first line, cut after a whole word
+            if C.TextWidget:new{ text = t, face = C.serif(18) }:getSize().w > mw then
+                local words = {}
+                for w in p:gmatch("%S+") do words[#words + 1] = w; if #words > 30 then break end end
+                repeat table.remove(words); t = table.concat(words, " ") .. "…"
+                until #words <= 1 or C.TextWidget:new{ text = t, face = C.serif(18) }:getSize().w <= mw
+            end
+            lines[#lines + 1] = C.hgroup({ C.TextWidget:new{ text = string.char(64 + j) .. "   ", face = C.serif(18, true) },
+                C.TextWidget:new{ text = t, face = C.serif(18), max_width = mw } })
+        end
+        return { qcard, Tap:new{ callback = self:unlocked(whole), self:card(lines) }, buttons }
+    elseif not n then
+        return { qcard, buttons }
+    end
+    local last = math.min(#paras, k + n - 1) -- n paragraphs from k, when they fit
+    local back, on = k == 1 and #paras or k - 1, k == #paras and 1 or k + 1 -- around the ends: the letters say where
+    local l, m, r = C.TextWidget:new{ text = "‹  Đoạn " .. string.char(64 + back), face = f, fgcolor = GRAY }, -- one line, the
+        C.TextWidget:new{ text = last > k and string.format("Đoạn %s–%s/%d", string.char(64 + k), string.char(64 + last), #paras) -- card's
+            or string.format("Đoạn %s/%d", string.char(64 + k), #paras), face = f, bold = true }, -- halves turn the paragraphs
+        C.TextWidget:new{ text = "Đoạn " .. string.char(64 + on) .. "  ›", face = f, fgcolor = GRAY }
+    local sp = math.max(0, math.floor((self.inner_w - l:getSize().w - m:getSize().w - r:getSize().w) / 2))
+    local body = { C.hgroup({ l, HorizontalSpan:new{ width = sp }, m, HorizontalSpan:new{ width = sp }, r }) }
+    for j = k, last do
+        body[#body + 1] = self:gap(j == k and 4 or 10)
+        body[#body + 1] = self:rich(string.format("*%s*   %s", string.char(64 + j), paras[j]), 18, nil, { serif = true })
+    end
+    local tap = Tap:new{ self:card(body) }
+    function tap.onTapSelect(t, _, ges) -- the left half back, the right half on (around the ends)
+        if self.answer_lock then return true end
+        go(ges and ges.pos and t.dimen and ges.pos.x < t.dimen.x + t.dimen.w / 2 and back or on)
+        return true
+    end
+    return { qcard, tap, buttons }
+end
+
+-- One question: its kind and number, a paragraph of the passage (the whole one a tap away), the options (TRUE / FALSE /
+-- NOT GIVEN in one row).
 function Journey:readQuestion(i)
     local f = self.read
     if i then f.i = i end
     local q = f.r.qs[f.i]
     if not q then return self:finishReading() end
-    local back = self:chip("Xem bài đọc  ›", 15, { tall = true })
-    local head = HorizontalGroup:new{ align = "center",
-        self:text(string.format("Câu %d/%d  ·  %s", f.i, #f.r.qs, q.kind), 15, { color = GRAY, width = self.inner_w - back:getSize().w }),
-        Tap:new{ callback = function() if not self.answer_lock then self:readPassage(true) end end, back },
-    }
+    f.para = math.max(1, math.min(f.para or 1, #f.r.paras))
+    local head = self:text(string.format("Câu %d/%d  ·  %s", f.i, #f.r.qs, q.kind), 15, { color = GRAY })
     local labels, rows = {}, {}
     local tfng = #q.options == 3
     for n, opt in ipairs(q.options) do labels[n] = opt end
@@ -146,12 +192,16 @@ function Journey:readQuestion(i)
     end
     for n in ipairs(q.options) do
         rows[n] = { text = labels[n], align = not tfng and "left" or nil, font_size = 19,
-            font_bold = tfng, callback = self:unlocked(function() self:readAnswer(n) end) }
+            font_bold = false, callback = self:unlocked(function() self:readAnswer(n) end) }
     end
-    self.pending_lookup = q.q .. " " .. table.concat(q.options, " ") -- hold: look up its words
-    self:render("Luyện đọc", f.r.title, function() self:quitReading() end, {
-        self:card({ head, self:gap(10), self:text(q.q, #q.q > 160 and 20 or 22, { serif = true }) }),
-    }, self:buttons(rows, per_row, per_row == 1 and 64 or 78))
+    local function screen(size)
+        self.pending_lookup = q.q .. " " .. table.concat(q.options, " ") .. " " .. f.r.paras[f.para] -- hold: look up its words
+        return self:render("Luyện đọc", f.r.title, function() self:quitReading() end,
+            self:readingPane(self:card({ head, self:gap(10), self:text(q.q, #q.q > 160 and 20 or 22, { serif = true }) }),
+                f.r.paras, f.para, size, function(k) f.para = k; self:readQuestion() end, function() self:readPassage(true) end),
+            self:buttons(rows, per_row, per_row == 1 and 64 or 78))
+    end
+    if screen(2) < 0 and screen(1) < 0 and screen(0) < 0 then screen() end -- two paragraphs, one, their first lines, or none
     self:lockTaps()
 end
 
@@ -193,7 +243,8 @@ function Journey:readExplain(n)
         table.insert(body, self:gap(g))
         table.insert(body, self:sections(why .. ((q.more or "") ~= "" and ("\n" .. q.more) or ""), size))
         self.pending_lookup = q.q .. " " .. (q.evidence or "") .. " " .. table.concat(q.options, " ") -- hold: look up its words
-        return self:render("Luyện đọc", string.format("Câu %d/%d", f.i, #f.r.qs), function() self:quitReading() end, { self:card(body) },
+        self.center = true -- as every explanation; the subtitle stays the passage's title (review 2/12)
+        return self:render("Luyện đọc", f.r.title, function() self:quitReading() end, { self:card(body) },
             self:buttons({
                 { text = "Xem bài đọc", font_size = 19, callback = self:unlocked(function() self:readPassage(true) end) },
                 { text = last and "Xem kết quả  ›" or "Câu tiếp  ›", font_size = 20, primary = true,

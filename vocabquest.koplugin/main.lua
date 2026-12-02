@@ -94,11 +94,11 @@ function Journey:welcome()
     if not self.st.v3 then -- the two games became one (28/11/2026): what changed, once
         self.st.v3 = true
         self:save()
-        UIManager:show(InfoMessage:new{ text = "Hai game tiếng Anh nay là một:\n"
-            .. "1. Học từ như cũ; cuối chặng là đánh boss, mỗi 10 chặng có Boss lớn ôn lại từ cũ.\n"
-            .. "2. Mẫu câu (mới): học ngữ pháp rồi đánh boss, không chặn đường học từ.\n"
-            .. "3. Nhiệm vụ hôm nay: ôn từ, học từ mới, một trận Mẫu câu, Thử thách ngày 5 câu.\n"
-            .. "Game boss cũ đã gộp vào đây. Sổ tay có lọc chủ đề và tìm từ.\n\nTiến độ của bạn vẫn giữ nguyên.",
+        UIManager:show(InfoMessage:new{ low = true, text = "Hai game tiếng Anh nay là một:\n"
+            .. "• Học từ như cũ; cuối chặng đánh boss.\n"
+            .. "• Mẫu câu (mới): học ngữ pháp rồi đánh boss.\n"
+            .. "• Sổ tay lọc được theo chủ đề và tìm từ.\n"
+            .. "Tiến độ của bạn vẫn giữ nguyên.",
             dismiss_callback = function() self:askGoal() end })
         return true
     end
@@ -113,11 +113,10 @@ function Journey:askGoal()
     if goal >= L.GOAL or t.asked or t.learned >= goal then return end
     t.asked = true
     self:save()
-    UIManager:show(ConfirmBox:new{
-        text = string.format("Hôm nay có %d từ đã quá hạn ôn.\nĐề xuất học %d từ mới để kịp ôn (muốn học thêm vẫn được). "
-            .. "Hay vẫn đặt mục tiêu %d từ mới?", t.overdue or 0, goal, L.GOAL),
-        ok_text = string.format("Vẫn học %d từ", L.GOAL), cancel_text = string.format("Học %d từ", goal),
-        ok_callback = function() t.goal = L.GOAL; self:save(); self:showHome() end,
+    UIManager:show(ConfirmBox:new{ -- the suggestion is the black button; no count here (the missions show it, review 2/12)
+        text = string.format("Nhiều từ đang chờ ôn.\nHôm nay nên học %d từ mới để kịp ôn (muốn học thêm vẫn được).", goal),
+        ok_text = string.format("Học %d từ", goal), cancel_text = string.format("Giữ %d từ", L.GOAL),
+        cancel_callback = function() t.goal = L.GOAL; self:save(); self:showHome() end,
     })
 end
 

@@ -52,7 +52,7 @@ function Journey:showWeek(last)
     end
     local bottom = { { text = "Về trang chính", font_size = 19, callback = function() self:showHome() end } }
     if w.weak > 0 then
-        table.insert(bottom, { text = string.format("Ôn từ hay quên  ·  %d  ›", math.min(w.weak, L.WEAK_SESSION)), font_size = 19,
+        table.insert(bottom, { text = string.format("Ôn từ hay quên  ·  %d từ  ›", math.min(w.weak, L.WEAK_SESSION)), font_size = 19,
             primary = true, callback = function() self:startWeakReview() end })
     end
     -- a long week (two lists) may not fit: the patterns go first, then the hard words list shrinks to 3
@@ -65,6 +65,7 @@ function Journey:showWeek(last)
                 right = string.format("sai %d lần", st.words[x].x), callback = function() self:showWord(x) end } end
             b = { body[1], body[2], body[3], self:list(rows, 60) }
         end
+        self.center = true -- the week in the middle of the room above its buttons (review 2/12)
         if self:render("Tổng kết tuần", last and "Tuần vừa qua" or "Tuần này, từ thứ Hai", function() self:showHome() end, b,
             self:buttons(bottom, #bottom, 60), last and "flashui" or nil) >= 0 then break end
     end

@@ -126,11 +126,9 @@ function Journey:mockQuestion(i)
     m.i = math.max(1, math.min(i or m.i or 1, #p.qs))
     local q = p.qs[m.i]
     local n = qnum(m.t, m.p, m.i)
-    local back = self:chip("Xem bài đọc  ›", 15, { tall = true })
-    local head = HorizontalGroup:new{ align = "center",
-        self:text(string.format("Câu %d/40  ·  %s", n, q.kind), 15, { color = GRAY, width = self.inner_w - back:getSize().w }),
-        Tap:new{ callback = function() if not self.answer_lock then self:mockPassage() end end, back },
-    }
+    m.para = math.max(1, math.min(m.para_p == m.p and m.para or 1, #p.paras)) -- a new passage starts at its paragraph A
+    m.para_p = m.p
+    local head = self:text(string.format("Câu %d/40  ·  %s", n, q.kind), 15, { color = GRAY })
     local tfng = #q.options == 3
     local labels, rows = {}, {}
     for k, opt in ipairs(q.options) do labels[k] = opt end
@@ -144,18 +142,19 @@ function Journey:mockQuestion(i)
     local chosen = m.ans[n]
     for k in ipairs(q.options) do
         rows[k] = { text = labels[k], align = not tfng and "left" or nil, font_size = 19,
-            font_bold = tfng or chosen == k, primary = chosen == k, callback = self:unlocked(function() self:mockAnswer(k) end) }
+            font_bold = chosen == k, primary = chosen == k, callback = self:unlocked(function() self:mockAnswer(k) end) }
     end
-    local nav = self:buttons({
-        { text = "‹  Câu trước", font_size = 17, callback = self:unlocked(function() self:mockStep(-1) end) },
-        { text = n == 40 and "Nộp bài" or "Câu sau  ›", font_size = 17, callback = self:unlocked(function() self:mockStep(1) end) },
-    }, 2, 48)
-    self.pending_lookup = q.q .. " " .. table.concat(q.options, " ") -- hold: look up its words
-    self:render("Đề thi thử  ·  " .. m.t.title, string.format("Bài %d/%d  ·  đã làm %d/40  ·  còn %d phút", m.p, #m.t.passages,
-        self:mockCount(), math.ceil(self:mockLeft() / 60)), function() self:quitMock() end, {
-        self:card({ head, self:gap(10), self:text(q.q, #q.q > 160 and 20 or 22, { serif = true }) }),
-        nav,
-    }, self:buttons(rows, per_row, per_row == 1 and 64 or 78))
+    local prev = { text = "‹  Câu trước", font_size = 19, callback = self:unlocked(function() self:mockStep(-1) end) }
+    local nxt = { text = n == 40 and "Nộp bài" or "Câu sau  ›", font_size = 19, callback = self:unlocked(function() self:mockStep(1) end) }
+    local function screen(size)
+        self.pending_lookup = q.q .. " " .. table.concat(q.options, " ") .. " " .. p.paras[m.para] -- hold: look up its words
+        local kids = self:readingPane(self:card({ head, self:gap(10), self:text(q.q, #q.q > 160 and 20 or 22, { serif = true }) }),
+            p.paras, m.para, size, function(k) m.para = k; self:mockQuestion() end, function() self:mockPassage() end, prev, nxt)
+        return self:render("Đề thi thử  ·  " .. m.t.title, string.format("Bài %d/%d  ·  đã làm %d/40  ·  còn %d phút", m.p, #m.t.passages,
+            self:mockCount(), math.ceil(self:mockLeft() / 60)), function() self:quitMock() end, kids,
+            self:buttons(rows, per_row, per_row == 1 and 64 or 78))
+    end
+    if screen(2) < 0 and screen(1) < 0 and screen(0) < 0 then screen() end -- two paragraphs, one, their first lines, or none
     self:lockTaps()
 end
 
@@ -236,6 +235,7 @@ function Journey:showMockResult()
         rows[#rows + 1] = { title = string.format("Bài %d: %s", p, ps.title), text = ps.title, sub = ps.level .. "  ·  " .. ps.topic,
             right = string.format("%d/%d", m.by[p], #ps.qs), callback = function() self:mockReview(qnum(m.t, p, 1)) end }
     end
+    self.center = true
     self:render("Kết quả đề thi thử", m.t.title, function() self.mock = nil; self:showMocks() end, {
         self:stats({ { string.format("%d/40", m.right), "câu đúng" }, { band_s(b), "band ước lượng" },
             { string.format("%d", math.ceil(m.used / 60)), "phút" } }),

@@ -100,8 +100,9 @@ function Journey:showHome()
     end
     -- MẪU CÂU: "●" when one waits (a due refight first, else the next open one): the button opens it, else the list
     local gp, gre = L.grammar_next(st, self.maps, self.G or {}, today)
-    local function screen(tight) -- tight 1: without the light-day note; 2: smaller gaps, no hint line; 3: a smaller picture
-    local g = tight >= 2 and 6 or 12
+    local function screen(tight, extra) -- tight 1: without the light-day note; 2: smaller gaps, no hint line; 3: a smaller picture
+    local g = tight >= 2 and 6 or 12 -- extra: device px added to the two gaps under the day's card (the spare height, shared)
+    local function bgap() local sp = self:gap(g); sp.width = sp.width + (extra or 0); return sp end
     local hero = self:card({
         self:picture(m, math.floor((self.card_w - 2 * Size.border.thin) * self.layout.pic * (tight >= 3 and 0.85 or 1))), -- full width first (review 2/12)
         FrameContainer:new{ bordersize = 0, padding = math.floor((self.card_w - 2 * Size.border.thin - self.inner_w) / 2), padding_top = px(12), vgroup({
@@ -125,13 +126,13 @@ function Journey:showHome()
     end
     local bottom = vgroup({
         self:dayCard(tight >= 1),
-        self:gap(g),
+        bgap(),
         (nxt and nxt.over and nxt.k) and self:buttons({ -- the day's goal is met: reviewing or learning more, the learner picks
             { text = string.format("Ôn thêm %d từ  ›", due), font_size = 20, primary = true, callback = nxt.action },
             { text = string.format("Học thêm bài %d  ›", nxt.k), font_size = 20, callback = function() self:startLesson() end },
         }, 2, 62) or self:buttons({ { text = nxt and nxt.label or "Xem lại bản đồ", font_size = 21, primary = true,
             callback = nxt and nxt.action or function() self:showMap() end } }, 1, 62),
-        self:gap(g),
+        bgap(),
         self:navBar(nav),
     }, "center")
     -- the rank and points under the title: the screen's room goes to the picture and today's missions
@@ -139,6 +140,13 @@ function Journey:showHome()
             hi and string.format("  ·  còn %s điểm để lên hạng %s", thousands(hi - st.xp), next_rank) or ""),
         function() self:onClose() end, { hero }, bottom, "flashui")
     end
-    for tight = 0, 3 do if screen(tight) >= 0 then break end end
+    for tight = 0, 3 do
+        local free = screen(tight)
+        if free >= 0 then -- the spare height above the day's card, shared with the two gaps under it: one rhythm (review 2/12)
+            local extra = math.floor((free + px(8) - px(tight >= 2 and 6 or 12)) / 3)
+            if extra > 0 then screen(tight, extra) end
+            break
+        end
+    end
     if self.ready then self:askGoal() end -- a new day began while the game was open
 end

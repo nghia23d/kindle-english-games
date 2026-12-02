@@ -95,7 +95,7 @@ function Journey:showLookup(text, page)
     local third = (w - 2 * gap) / 3
     local left = {}
     for _, word in ipairs(words) do
-        local tw = C.TextWidget:new{ text = word, face = C.Font:getFace("cfont", 19), bold = true }:getSize().w + px(20)
+        local tw = C.TextWidget:new{ text = word, face = C.Font:getFace("cfont", 18), bold = true }:getSize().w + px(20)
         left[#left + 1] = { word = word, k = tw <= third and 1 or tw <= 2 * third + gap and 2 or 3 }
     end
     local lines = {}
@@ -159,7 +159,7 @@ function Journey:showWord(word)
         self:text(c.vi, 20, { width = w }),
         self:gap(12),
         self:rich(c.ex, 18, w, { serif = true }),
-        self:text(c.ex_vi or "", 15, { color = C.GRAY, width = w }),
+        self:text(c.ex_vi or "", 17, { color = C.GRAY, width = w }),
         self:gap(14),
         self:buttons({
             known and { text = "✓  Đã có trong Sổ tay", font_size = 19, font_bold = false, callback = function() pop:close() end }

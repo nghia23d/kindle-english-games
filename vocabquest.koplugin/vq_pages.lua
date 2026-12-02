@@ -55,7 +55,7 @@ function Journey:showMap(page)
             self:card({ hgroup({
                 pic or HorizontalSpan:new{ width = ps }, HorizontalSpan:new{ width = px(14) },
                 vgroup({
-                    self:text(string.format("%d. %s", i, m.topic.name), 21, { bold = true, width = tw, color = not open and GRAY or nil }),
+                    self:text(string.format("%d. %s", i, m.topic.name), 21, { bold = i == cur, width = tw, color = not open and GRAY or nil }), -- bold: the current one only
                     self:text(string.format("%s  ·  %s  ·  %s  ·  %d từ", HALF[m.half], level(m), m.common and "từ thông dụng" or m.dest.name, total),
                         15, { width = tw, color = GRAY }),
                     self:gap(4),
@@ -90,21 +90,24 @@ function Journey:showAchievements(page)
     page = math.max(1, math.min(page or 1, pages))
     local gpad = px(6)
     local cw = math.floor((self.card_w - 2 * (gpad + Size.border.thin)) / cols)
+    local function screen(art) -- art: the medals' size, smaller when a page's long names need the room
     local grid = VerticalGroup:new{ align = "left" }
     local row
     for i = (page - 1) * per + 1, math.min(#items, page * per) do
         if (i - 1) % cols == 0 then row = HorizontalGroup:new{ align = "top" }; table.insert(grid, row); table.insert(grid, self:gap(10)) end
         local it = items[i]
         table.insert(row, vgroup({
-            self:art(it[1], px(110), px(110)) or VerticalSpan:new{ width = px(110) },
+            self:art(it[1], px(art), px(art)) or VerticalSpan:new{ width = px(art) },
             self:text(it[4] and ("✓ " .. it[2]) or it[2], 16, { bold = it[4], align = "center", width = cw - px(8), color = not it[4] and GRAY or nil }),
             self:text(it[4] and it[3] or ("○ " .. it[3]), 14, { align = "center", width = cw - px(8), color = GRAY }),
         }, "center"))
         table.insert(row, HorizontalSpan:new{ width = px(8) })
     end
-    self:render("Thành tích", string.format("Đã đạt %d/%d", got, #items),
+    return self:render("Thành tích", string.format("Đã đạt %d/%d", got, #items),
         function() self:showHome() end, { self:card({ grid }, { pad = gpad, align = "center" }) },
         self:pager(page, pages, function(p) self:showAchievements(p) end, { { text = "Tổng kết tuần  ›", callback = function() self:showWeek() end } }))
+    end
+    for _, art in ipairs({ 110, 96, 84 }) do if screen(art) >= 0 then break end end
 end
 
 -- A chặng's topic for the notebook's filter: a theme's parts ("Thân thể & thể chất 1", "… 2") are one topic.
@@ -166,7 +169,7 @@ function Journey:showNotebook(page, tab)
                 { text = "Tất cả", active = tab == "all", callback = function() self:showNotebook(1, "all") end },
                 { text = "Mới học", active = tab == "new", callback = function() self:showNotebook(1, "new") end },
                 { text = "Hay quên", active = tab == "weak", callback = function() self:showNotebook(1, "weak") end },
-            }, 42, 17, nil, true), -- one black pill a screen: this second row is quiet (review 2/12)
+            }, 48, 17, nil, true), -- one black pill a screen: this second row is quiet (review 2/12); 48: a 9 mm target
         }
         if f.topic or f.q then -- what the list is filtered by, and one tap to clear it
             local what = {}
@@ -177,7 +180,7 @@ function Journey:showNotebook(page, tab)
         end
         local weak = tab == "weak" and #L.weak_words(self.st) or 0
         if weak > 0 then -- the words missed most, reviewed on their own (1/12)
-            table.insert(body, self:buttons({ { text = string.format("Ôn các từ hay quên  ·  %d từ  ›", math.min(weak, L.WEAK_SESSION)),
+            table.insert(body, self:buttons({ { text = string.format("Ôn từ hay quên  ·  %d từ  ›", math.min(weak, L.WEAK_SESSION)),
                 font_size = 18, primary = true, callback = function() self:startWeakReview() end } }, 1, 50))
         end
         table.insert(body, self:list(rows, 64))

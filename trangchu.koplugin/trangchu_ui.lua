@@ -33,9 +33,10 @@ local Lib = require("trangchu_lib")
 local Screen = Device.screen
 
 local WHITE, BLACK = Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_BLACK
-local RULE, CHIP, OUTLINE = Blitbuffer.COLOR_GRAY_D, Blitbuffer.COLOR_GRAY_E, Blitbuffer.COLOR_GRAY_9
+local RULE, CHIP, OUTLINE = Blitbuffer.COLOR_GRAY_B, Blitbuffer.COLOR_GRAY_E, Blitbuffer.COLOR_GRAY_9 -- rules at B: seen at night too
 local NOCOVER = Blitbuffer.COLOR_GRAY_D -- a book without a cover: a step darker than a chip (review 4)
 local MUTED = Blitbuffer.COLOR_GRAY_5                 -- the lightest gray for text that must be read
+local INK2 = Blitbuffer.COLOR_GRAY_3                  -- gray text on the gray no-cover tiles (contrast, review 2/12)
 local HEAD, TITLE, BODY, SMALL = 30, 26, 18, 15       -- the only type sizes (review 2/12): serif headline, serif titles, sans text, labels
 local PILL = 18                                        -- button labels (review 2/12: 16 was small)
 local NAV, NAV_OFF = 15, Blitbuffer.COLOR_GRAY_3      -- the bottom bar: larger, and dark enough on e-ink (the user, 1/12: "nhạt")
@@ -230,7 +231,7 @@ function Home:pill(str, opts)
     if opts.width then
         content = CenterContainer:new{ dimen = Geom:new{ w = opts.width - 2 * padx, h = content:getSize().h }, content }
     end
-    local pv = math.max(px(4), math.floor(((opts.big and px(56) or px(44)) - content:getSize().h) / 2)) -- big: the main actions, 56 as the game's
+    local pv = math.max(px(4), math.floor(((opts.big and px(56) or px(48)) - content:getSize().h) / 2)) -- big: the main actions, 56 as the game's; 48: 9 mm
     local f = FrameContainer:new{
         bordersize = (opts.primary or opts.chip) and 0 or Size.border.thin, color = Blitbuffer.COLOR_DARK_GRAY,
         radius = px(22), padding = pv, padding_left = padx, padding_right = padx,
@@ -258,13 +259,16 @@ end
 
 -- A headline row: the serif headline, and the search button on the right; ✕ (leave Trang chủ) only on the Trang chủ
 -- tab, so it never reads as "close this tab" (review 5).
-function Home:headline(str, no_close)
-    local search = Tap:new{ callback = function() self:askSearch() end, name = "search",
-        CenterContainer:new{ dimen = Geom:new{ w = px(44), h = px(44) }, self:icon("search", px(22)) } }
+function Home:headline(str)
+    local search = Tap:new{ callback = function()
+            if self.more_active and self.more then UIManager:close(self.more); self.more_active = nil; self:render() end -- from Thêm
+            self:askSearch()
+        end, name = "search",
+        CenterContainer:new{ dimen = Geom:new{ w = px(48), h = px(48) }, self:icon("search", px(22)) } } -- 48: a 9 mm target
     local close = Tap:new{ callback = function() self:onClose() end, name = "close", -- always a way back to KOReader
-        CenterContainer:new{ dimen = Geom:new{ w = px(44), h = px(44) }, self:icon("close", px(20)) } }
-    return self:spread(self:text(str, HEAD, { serif = "serif", max_width = self.cw - px(104) }),
-        no_close and search or hgroup({ search, hgap(8), close }))
+        CenterContainer:new{ dimen = Geom:new{ w = px(48), h = px(48) }, self:icon("close", px(20)) } }
+    return self:spread(self:text(str, HEAD, { serif = "serif", max_width = self.cw - px(112) }),
+        hgroup({ search, hgap(8), close })) -- ✕ on every tab (review 2/12), apart from the search
 end
 
 -- A book's cover fitted in w x h (top aligned), or a plain typeset cover: its title in serif.
@@ -276,12 +280,18 @@ function Home:cover(b, w, h, big)
             width = iw - 2, height = h - 2, stretch_limit_percentage = 10 }) -- one 2:3 size for all (review 5); far off: fitted
         if ok and im then return FrameContainer:new{ bordersize = Size.border.thin, color = OUTLINE, padding = 0, margin = 0, im } end
     end
-    local inner = iw - 2 * px(big and 24 or 8)
-    local content = big and vgroup({ self:rule(px(40)), vgap(16), self:para(b.title, TITLE, inner, { serif = "serif", align = "center", lines = 4 }),
-        vgap(12), self:para(b.authors or "", SMALL, inner, { color = MUTED, align = "center", lines = 2, surname = true }), vgap(16), self:rule(px(40)) }, "center")
-        or vgroup({ self:para(b.title, SMALL, inner, { serif = "serif", align = "center", lines = 4, bg = NOCOVER }), vgap(6),
-            self:para(b.authors or "", SMALL, inner, { color = MUTED, align = "center", lines = 2, bg = NOCOVER, surname = true }) }, "center") -- on the tile's fill
-    return FrameContainer:new{ bordersize = Size.border.thin, color = OUTLINE, radius = px(4), padding = 0, background = big and WHITE or NOCOVER,
+    local inner = iw - 2 * px(big and 24 or 5)
+    local function fit(str) -- a word wider than the tile ("Vasconcelos"): that line a size smaller, never broken inside a word
+        for w in (str or ""):gmatch("%S+") do
+            if not big and TextWidget:new{ text = w, face = face(SMALL, "serif") }:getSize().w > inner then return SMALL - 2 end
+        end
+        return SMALL
+    end
+    local content = big and vgroup({ self:para(b.title, TITLE, inner, { serif = "serif", align = "center", lines = 4, bg = NOCOVER }),
+        vgap(12), self:para(b.authors or "", SMALL, inner, { color = INK2, align = "center", lines = 2, surname = true, bg = NOCOVER }) }, "center")
+        or vgroup({ self:para(b.title, fit(b.title), inner, { serif = "serif", align = "center", lines = 3, bg = NOCOVER }), vgap(6),
+            self:para(b.authors or "", fit(b.authors), inner, { color = INK2, align = "center", lines = 2, bg = NOCOVER, surname = true }) }, "center") -- on the tile's fill: darker than MUTED
+    return FrameContainer:new{ bordersize = Size.border.thin, color = OUTLINE, radius = px(4), padding = 0, background = NOCOVER, -- one look, big or small
         CenterContainer:new{ dimen = Geom:new{ w = iw - 2 * Size.border.thin, h = h - 2 * Size.border.thin }, content } }
 end
 
@@ -296,7 +306,7 @@ function Home:reading(h)
         return vgroup({ vgap(24),
             self:para("Chưa có cuốn sách nào đang đọc.", TITLE, self.cw, { serif = "serif" }), vgap(8),
             self:para(any and "Chọn một cuốn trong Thư viện, hoặc mở thư mục sách."
-                or "Chép sách EPUB hoặc PDF vào thư mục documents là sách hiện ở đây. Sách mua của Amazon thì đọc bằng trình đọc Kindle.",
+                or "Chép sách EPUB hoặc PDF vào thư mục documents, sách sẽ hiện ở đây. Sách mua của Amazon thì đọc bằng trình đọc Kindle.",
                 BODY, self.cw, { color = MUTED, lines = 4 }), vgap(24),
             any and self:pill("Mở Thư viện  ›", { primary = true, big = true, name = "open:library", callback = function() self:switch("library") end })
                 or self:pill("Mở thư mục  ›", { primary = true, big = true, name = "open:folder", callback = function() self:onClose() end }),
@@ -311,44 +321,54 @@ function Home:reading(h)
     end
     local tw = self.cw - cover:getSize().w - px(24)
     local done = b.status == "complete"
-    local meta = {} -- the space under the author (1/12): how much is left, when it was last read
-    if b.pages and b.pages > 0 and not done then
-        meta[#meta + 1] = string.format("Còn %d trang", math.max(0, b.pages - math.floor((b.percent or 0) * b.pages + 0.5)))
-    end
-    local when = self.read_times and self.read_times[b.path]
-    if when then
-        local ago = Lib.day() - Lib.day(when)
-        meta[#meta + 1] = "Đọc lần cuối " .. (ago <= 0 and "hôm nay" or ago == 1 and "hôm qua" or string.format("%d ngày trước", ago))
-    end
+    local when = self.read_times and self.read_times[b.path] -- under the author: when it was last read (the pages are by the bar)
+    local ago = when and (Lib.day() - Lib.day(when))
     local top = vgroup({ self:para(b.title, 26, tw, { serif = "serif", lines = 4 }), vgap(6),
-        b.authors and self:para(b.authors, PILL, tw, { color = MUTED, lines = 2 }) or vgap(0) })
+        b.authors and self:para(b.authors, PILL, tw, { color = MUTED, lines = 2 }) or vgap(0),
+        ago and vgap(12) or vgap(0),
+        ago and self:text("Đọc lần cuối " .. (ago <= 0 and "hôm nay" or ago == 1 and "hôm qua" or string.format("%d ngày trước", ago)),
+            SMALL, { color = MUTED }) or vgap(0) })
     local pct = self:text(done and "Đã đọc xong" or string.format("%d%%", percent(b)), BODY, { bold = true })
     local pages = (b.pages and b.pages > 0 and not done) and self:text(string.format("Trang %d/%d", math.max(1, math.floor((b.percent or 0) * b.pages + 0.5)), b.pages), SMALL, { color = MUTED }) or nil
     local bottom = vgroup({
-        #meta > 0 and vgroup({ self:para(table.concat(meta, "\n"), BODY, tw, { color = MUTED }), vgap(16) }) or vgap(0), -- above the bar (review 2/12)
         self:spread(pages or self:text(done and "" or "Đã đọc", SMALL, { color = MUTED }), pct, tw), vgap(8),
         self:bar(done and 1 or b.percent or 0, tw), vgap(24),
         self:pill("Đọc tiếp  ›", { primary = true, big = true, width = tw, name = "continue", callback = function() self:openBook(b.path) end }),
     })
     local spare = cover:getSize().h - top:getSize().h - bottom:getSize().h
-    return hgroup({ cover, hgap(24), vgroup({ top, VerticalSpan:new{ width = math.max(px(16), spare) }, bottom }) }, "top")
+    local lines = math.min(5, math.floor((spare - px(48)) / line_h(SMALL)))
+    if b.description and lines >= 2 then -- the room beside a tall cover: what the book is about (review 2/12: no empty hole)
+        local text, h_max = b.description, lines * line_h(SMALL) + px(4) -- whole sentences when they fit: no "…" mid-sentence
+        local cut = b.description:match("^(.*[%.!?])%s") -- ASCII marks only: a byte class must not split a UTF-8 letter
+        while cut do
+            if TextBoxWidget:new{ text = cut, face = face(SMALL), width = tw }:getSize().h <= h_max then text = cut; break end
+            cut = cut:match("^(.*[%.!?])%s")
+        end
+        top = vgroup({ top, vgap(24), self:para(text, SMALL, tw, { color = MUTED, lines = lines }) })
+    else -- no description: what the file is, in its place
+        local ext = (b.path:match("%.(%w+)$") or ""):upper()
+        top = vgroup({ top, vgap(12), self:text(ext .. ((b.pages and b.pages > 0) and string.format("  ·  %d trang", b.pages) or ""), SMALL, { color = MUTED }) })
+    end
+    -- the progress right under the text, the cover sets the height: what is left over is plain margin at the bottom, not a
+    -- hole between the title and its button (review 2/12)
+    return hgroup({ cover, hgap(24), vgroup({ top, vgap(32), bottom }) }, "top")
 end
 
 -- One row for today's English study: a picture of the journey, the game's name, today's numbers, Vào học.
 function Home:englishRow()
     local pic
-    local night = Screen.night_mode and self.game.path and lfs.attributes(self.game.path .. "/art_night/hero", "mode") == "directory"
-    local dir = self.game.path and (self.game.path .. (night and "/art_night/hero" or "/art/hero")) -- night: the dimmed copies
+    local night = Screen.night_mode and self.game.path and lfs.attributes(self.game.path .. "/art_night/thumb", "mode") == "directory"
+    local dir = self.game.path and (self.game.path .. (night and "/art_night/thumb" or "/art/thumb")) -- night: the dimmed copies
     if dir then -- a different picture of the journey every day
         local ok, names = pcall(function()
             local t = {}
-            for n in lfs.dir(dir) do if n:match("%.png$") then t[#t + 1] = n end end
+            for n in lfs.dir(dir) do if n:match("%.png$") and not n:match("_off%.png$") then t[#t + 1] = n end end
             table.sort(t)
             return t
         end)
         if ok and #names > 0 then
             local okw, im = pcall(ImageWidget.new, ImageWidget, { file = dir .. "/" .. names[Lib.day() % #names + 1],
-                width = px(110), height = px(48), scale_factor = 0 })
+                width = px(56), height = px(56), scale_factor = 0 }) -- a square character, big enough to see (review 2/12)
             pic = okw and im or nil
         end
     end
@@ -356,7 +376,7 @@ function Home:englishRow()
     local line = Lib.game_line(self.game_status)
     if self.streak > 0 then line = line .. string.format("\n%d ngày liên tiếp", self.streak) end
     local tw = self.cw - (pic and (pic:getSize().w + px(16)) or 0) - pill:getSize().w - px(16)
-    local text = vgroup({ self:text("Hành Trình Tiếng Anh", TITLE, { serif = "serif", max_width = tw }), vgap(4),
+    local text = vgroup({ self:text("Hành Trình Tiếng Anh", BODY, { serif = "serif", bold = true, max_width = tw }), vgap(4), -- below the book's title
         self:para(line, SMALL, tw, { color = MUTED, lines = 2 }) })
     local left = pic and hgroup({ pic, hgap(16), text }) or text
     return self:spread(left, pill)
@@ -419,8 +439,7 @@ function Home:gridCell(p, w, ch, last)
     if not b.known and not b.cover and not self.asked[p] then self.missing[#self.missing + 1] = p end
     local cv = self:cover(b, w, ch, w >= px(150))
     local cvw = cv:getSize().w -- the text starts at the cover's edge and is as wide (review 2/12)
-    local room = last and math.floor((w - cvw) / 2) or (self.grid_gap or 0) - px(8) -- the last column stops at the margin (review 6)
-    local title = self:para(b.title, SMALL, cvw + room, { serif = "serif", lines = 2 }) -- two lines, into the gutter: fewer bad breaks
+    local title = self:para(b.title, SMALL, cvw, { serif = "serif", lines = 2 }) -- the cover's width in every column, as book apps do
     local text = { title, VerticalSpan:new{ width = math.max(0, 2 * line_h(SMALL, "serif") - title:getSize().h) }, vgap(2),
         self:text(self:status(b):gsub("^Đang đọc  ·  ", "Đang đọc "), SMALL, { color = MUTED }), vgap(4),
         -- the bar's room in every cell, so all cells are one height and the rows line up
@@ -436,7 +455,7 @@ function Home:pager(n)
     local pages = math.max(1, math.ceil(n / self.per_page))
     if pages <= 1 then return nil end
     local function b(t, p, name)
-        return self:pill(t, { padx = 18, name = name, callback = function() self.page = math.max(1, math.min(pages, p)); self:render() end })
+        return self:pill(t, { padx = 22, big = true, name = name, callback = function() self.page = math.max(1, math.min(pages, p)); self:render() end }) -- the game's size
     end
     return hgroup({ b("‹", self.page - 1, "prev"), hgap(16), self:text(string.format("%d / %d", self.page, pages), BODY, { bold = true }),
         hgap(16), b("›", self.page + 1, "next") })
@@ -444,7 +463,7 @@ end
 
 function Home:libraryTab(avail)
     local caps = self.query and "KẾT QUẢ TÌM SÁCH" or string.format("%d CUỐN SÁCH", #self:allBooks())
-    local top = vgroup({ self:text(Lib.spaced(caps), SMALL, { color = MUTED }), vgap(4), self:headline("Thư viện", true), vgap(16) })
+    local top = vgroup({ self:text(Lib.spaced(caps), SMALL, { color = MUTED }), vgap(4), self:headline("Thư viện"), vgap(16) })
     if self.query or #self:allBooks() > 0 then -- no filters over an empty library
         top = vgroup({ top, self:fullRow(self:filters()), vgap(8) })
     end
@@ -452,7 +471,7 @@ function Home:libraryTab(avail)
     -- when two rows of them fit, else 4 smaller ones
     local space = avail - top:getSize().h - (px(44) + px(16))
     local gap = px(16)
-    self.grid_text_h = 2 * line_h(SMALL, "serif") + px(6) + px(2)
+    self.grid_text_h = 2 * line_h(SMALL, "serif") + px(6) + px(2) -- 2 title lines: 3 shrank every cover (review 2/12)
         + self:text("Ag", SMALL):getSize().h + px(4) + px(8)
     -- two rows of covers; 3 a row when they still look like books (at least 1.25 times as tall as wide), else 4
     local rows_n = 2
@@ -465,7 +484,7 @@ function Home:libraryTab(avail)
         if ch >= cw * 1.25 then break end
     end
     local bw = math.min(cw, math.floor(ch * 2 / 3)) -- a book's width at this height
-    self.grid_gap = cols > 1 and math.floor((self.cw - cols * bw) / (cols - 1)) or 0
+    self.grid_gap = cols > 1 and math.floor((self.cw - cols * bw) / (cols - 1)) or 0 -- margin to margin, as the tabs and pager
     cw = bw
     self.per_page = cols * rows_n
     local list = self:list()
@@ -474,13 +493,14 @@ function Home:libraryTab(avail)
     local parts = { top }
     self.missing = {}
     if #list == 0 then
-        local msg = self.query and string.format("Không tìm thấy sách nào khớp “%s”. Thử gõ ít chữ hơn.", self.query)
-            or self.filter == "reading" and "Chưa có cuốn nào đang đọc dở."
-            or self.filter == "new" and "Cuốn nào cũng đã mở đọc rồi."
-            or self.filter == "done" and "Chưa có cuốn nào đọc xong. Đọc hết một cuốn là nó hiện ở đây."
-            or "Thư viện KOReader chưa có sách. Chép sách EPUB hoặc PDF vào thư mục documents là sách hiện ở đây. "
-                .. "Sách mua của Amazon thì đọc bằng trình đọc Kindle."
-        parts[#parts + 1] = vgroup({ vgap(48), self:para(msg, TITLE, self.cw, { serif = "serif", color = MUTED }) })
+        local msg = self.query and { "Không tìm thấy sách nào.", string.format("Không có cuốn nào khớp “%s”. Thử gõ ít chữ hơn.", self.query) }
+            or self.filter == "reading" and { "Chưa có cuốn nào đang đọc dở." }
+            or self.filter == "new" and { "Cuốn nào cũng đã mở đọc rồi." }
+            or self.filter == "done" and { "Chưa có cuốn nào đọc xong.", "Đọc hết một cuốn là nó hiện ở đây." }
+            or { "Thư viện chưa có sách.", "Chép sách EPUB hoặc PDF vào thư mục documents, sách sẽ hiện ở đây. "
+                .. "Sách mua của Amazon thì đọc bằng trình đọc Kindle." }
+        parts[#parts + 1] = vgroup({ vgap(24), self:para(msg[1], TITLE, self.cw, { serif = "serif" }), -- a title, then the help (as Trang chủ's)
+            msg[2] and vgap(8) or vgap(0), msg[2] and self:para(msg[2], BODY, self.cw, { color = MUTED, lines = 4 }) or vgap(0) })
         if not self.query and self.filter == "all" then -- an empty library: the way to the books folder
             parts[#parts + 1] = vgroup({ vgap(24), self:pill("Mở thư mục  ›", { primary = true, big = true, name = "open:folder", callback = function() self:onClose() end }) })
         end
@@ -517,9 +537,10 @@ function Home:navBar()
     local row = {}
     for _, it in ipairs(items) do
         local on = (self.more_active and "more" or self.tab) == it[1]
-        local cell = vgroup({ self:icon(on and it[1] or (it[1] .. "_off"), px(28)), vgap(4),
-            self:text(it[2], NAV, { bold = on, color = on and BLACK or NAV_OFF }) }, "center")
-        row[#row + 1] = Tap:new{ callback = it[3], name = it[4], CenterContainer:new{ dimen = Geom:new{ w = w, h = cell:getSize().h + px(20) }, cell } }
+        local cell = vgroup({ on and LineWidget:new{ dimen = Geom:new{ w = px(48), h = px(3) }, background = BLACK } -- the open tab, marked
+                or VerticalSpan:new{ width = px(3) }, vgap(9), self:icon(on and it[1] or (it[1] .. "_off"), px(28)), vgap(4),
+            self:text(it[2], NAV, { bold = on, color = on and BLACK or NAV_OFF }), vgap(8) }, "center") -- the marker on the rule
+        row[#row + 1] = Tap:new{ callback = it[3], name = it[4], CenterContainer:new{ dimen = Geom:new{ w = w, h = cell:getSize().h }, cell } }
     end
     return vgroup({ self:rule(self.w), hgroup(row) })
 end
@@ -560,8 +581,8 @@ function Home:showMore()
     end
     -- a page of its own over the tab, the bar below it showing Thêm (review 7: a sheet cut the lines it covered)
     local page = FrameContainer:new{ width = self.w, height = self.h - (self.nav_h or px(80)), padding = 0, bordersize = 0,
-        background = WHITE, padding_left = self.m, vgroup({ vgap(24), self:text(Lib.spaced("TIỆN ÍCH"), SMALL, { color = MUTED }), vgap(4),
-            self:spread(self:text("Thêm", HEAD, { serif = "serif" }), VerticalSpan:new{ width = px(44) }, self.cw), -- the headline row's height
+        background = WHITE, padding_left = self.m, vgroup({ vgap(24), self:text(Lib.spaced("THÊM"), SMALL, { color = MUTED }), vgap(4),
+            self:headline("Tiện ích"), -- what the page holds, not the tab's name; search and ✕ as on every tab (review 2/12)
             vgap(16), menu }) }
     local over = OverlapGroup:new{ dimen = Geom:new{ w = self.w, h = self.h } }
     over[1] = page

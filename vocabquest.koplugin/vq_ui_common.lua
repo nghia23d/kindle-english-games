@@ -52,7 +52,7 @@ local function level(m) return m.diff < 1.5 and "B1" or m.diff < 2.3 and "B2" or
 local GRAY = Blitbuffer.COLOR_GRAY_5
 local SOFT = Blitbuffer.COLOR_GRAY_9 -- card borders (DESIGN.md: soft lines, white space instead of frames)
 local EDGE = Blitbuffer.COLOR_GRAY_7 -- button borders: a little darker, so a tappable thing reads as one
-local LINE = Blitbuffer.COLOR_GRAY_D -- separators between list rows
+local LINE = Blitbuffer.COLOR_GRAY_B -- separators between list rows (B, not D: still seen in night mode, review 2/12)
 math.randomseed(os.time())
 
 local function px(n) return Screen:scaleBySize(n) end
@@ -69,7 +69,7 @@ end
 -- Does an answer fit on 2 lines in a pill of inner width `width`, at 19 with the line gap Journey:buttons gives it?
 local ONE_LINE
 local function two_lines(text, width)
-    local function h(t) return TextBoxWidget:new{ text = t, face = Font:getFace("cfont", 19), width = width - 2 * Size.border.thin,
+    local function h(t) return TextBoxWidget:new{ text = t, face = Font:getFace("cfont", 18), width = width - 2 * Size.border.thin,
         line_height = 0.3 }:getSize().h end
     ONE_LINE = ONE_LINE or h("A")
     return h(text) < 2.5 * ONE_LINE

@@ -29,21 +29,21 @@ function Note:init()
     local low = self.low or self.ok_text -- a question (ok_text, ok_callback, cancel_text) sits low too, with two pills
     local w = low and Screen:getWidth() - 2 * px(16) or math.floor(Screen:getWidth() * 0.86) -- low: as wide as the cards
     local inner = w - 2 * (px(20) + px(1))
-    local body = TextBoxWidget:new{ text = self.text, face = Font:getFace("cfont", 19), width = inner }
+    local body = TextBoxWidget:new{ text = self.text, face = Font:getFace("cfont", 18), width = inner }
     if low then -- the welcome: the way out is said, not guessed
-        local ok = TextWidget:new{ text = "Đã hiểu  ›", face = Font:getFace("cfont", 17), bold = true }
+        local ok = TextWidget:new{ text = "Đã hiểu  ›", face = Font:getFace("cfont", 18), bold = true }
         if self.ok_text then -- the game's ConfirmBox (review 7: KOReader's has a thick frame that turns white at night)
             local pad, bw = Size.padding.button, math.floor((inner - px(12)) / 2)
             local function pill(text, primary, cb)
                 local border = primary and 0 or Size.border.thin
                 local btn = Button:new{ text = text, width = bw, height = px(56) - 2 * (pad + border), padding = pad, padding_h = px(6),
-                    bordersize = border, radius = math.floor(px(56) / 2), text_font_size = 19, text_font_bold = true, show_parent = self,
+                    bordersize = border, radius = math.floor(px(56) / 2), text_font_size = 18, text_font_bold = primary, show_parent = self,
                     background = primary and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE,
                     callback = function() self:dismiss(); if cb then cb() end end }
                 if primary then btn.label_widget.fgcolor = Blitbuffer.COLOR_WHITE else btn.frame.color = Blitbuffer.COLOR_GRAY_7 end
                 return btn
             end
-            ok = HorizontalGroup:new{ pill(self.cancel_text or "Để sau", false), HorizontalSpan:new{ width = px(12) },
+            ok = HorizontalGroup:new{ pill(self.cancel_text or "Để sau", false, self.cancel_callback), HorizontalSpan:new{ width = px(12) },
                 pill(self.ok_text, true, self.ok_callback) }
         end
         -- shortcut: at least px(256) tall so it covers the home below the picture whole (no card edge peeks out); tied to

@@ -248,7 +248,7 @@ function Journey:showQuestion(q)
         table.insert(body, self:text(q.hint, 19, { color = GRAY }))
     end
     self:questionScreen(q, body, hidden and self:buttons({ { text = "Xem các lựa chọn  ›", font_size = 19,
-        callback = self:unlocked(function() q.revealed = true; self:showQuestion(q) end) } }, 1, 78) or self:buttons(rows, 2, 78))
+        callback = self:unlocked(function() q.revealed = true; self:showQuestion(q) end) } }, 1, 64) or self:buttons(rows, 2, 78))
 end
 
 -- A word known for a while: remember its meaning first, then check it; no options to guess from.
@@ -265,9 +265,9 @@ function Journey:showRecall(q, shown)
         table.insert(body, self:text(c.ex2_vi, 17, { color = GRAY }))
     end
     local bottom = shown and self:buttons({
-        { text = "Chưa nhớ", font_size = 22, callback = self:unlocked(function() self:onRecall(q, false) end) },
-        { text = "Nhớ rồi  ✓", font_size = 22, primary = true, callback = self:unlocked(function() self:onRecall(q, true) end) },
-    }, 2, 78) or self:buttons({ { text = "Xem nghĩa  ›", font_size = 23, callback = self:unlocked(function() self:showRecall(q, true) end) } }, 1, 78)
+        { text = "Chưa nhớ", callback = self:unlocked(function() self:onRecall(q, false) end) },
+        { text = "Nhớ rồi  ✓", primary = true, callback = self:unlocked(function() self:onRecall(q, true) end) },
+    }, 2, 64) or self:buttons({ { text = "Xem nghĩa  ›", callback = self:unlocked(function() self:showRecall(q, true) end) } }, 1, 64) -- action pills, as everywhere (review 2/12)
     self:questionScreen(q, body, bottom)
 end
 
@@ -371,32 +371,37 @@ function Journey:showCard(c, o)
     }) do table.insert(word, x) end
     table.insert(children, self:card(word))
     local ex = {
-        self:text(o.ex_label or (o.notebook and "Ví dụ" or "Trong câu vừa rồi"), 14, { bold = true, color = GRAY }),
+        self:text(o.ex_label or (o.notebook and "Ví dụ" or "Trong câu vừa rồi"), 14, { color = GRAY }), -- labels regular: fewer bolds (review 2/12)
         self:gap(4),
         self:rich(c.ex, Y.ex, nil, { serif = true }),
         self:gap(2),
         self:text(c.ex_vi, Y.ex_vi, { color = GRAY }),
     }
+    local ex1 = { ex[1], ex[2], ex[3], ex[4], ex[5] } -- the first example alone: when both don't fit
     if o.notebook then
         for _, x in ipairs({ self:gap(12), self:rich(c.ex2, Y.ex, nil, { serif = true }), self:gap(2), self:text(c.ex2_vi, Y.ex_vi, { color = GRAY }) }) do
             table.insert(ex, x)
         end
     end
     table.insert(children, self:card(ex))
+    local ex_at = #children
     local more = {}
     local notes = { { "Hay đi với:", c.col }, { "Đồng nghĩa:", c.syn }, { "Mẹo:", c.tip } }
     for _, f in ipairs(notes) do
         if f[2] and f[2] ~= "" then
             if #more > 0 then table.insert(more, self:gap(6)) end
-            table.insert(more, self:rich("*" .. f[1] .. "* " .. f[2]:gsub("%*", ""), Y.note)) -- label in bold
+            table.insert(more, self:rich(f[1] .. " " .. f[2]:gsub("%*", ""), Y.note)) -- label regular: fewer bolds (review 2/12)
         end
     end
     if #more > 0 then table.insert(children, self:card(more)) end
     if o.notebook then
         local back = function() self:showNotebook(o.notebook.page, o.notebook.tab) end
         self.pending_lookup = c.w .. " " .. c.ex .. " " .. (c.ex2 or "") -- hold: look up its words
-        return self:render("Sổ tay", nil, back, children,
-            self:buttons({ { text = "‹  Quay lại sổ tay", font_size = 20, callback = back } }, 1, 62))
+        local function show()
+            return self:render("Sổ tay", nil, back, children, self:buttons({ { text = "‹  Quay lại sổ tay", callback = back } }, 1, 62))
+        end
+        if show() < 0 then children[ex_at] = self:card(ex1); show() end -- a long word: its second example left out
+        return
     end
     local row = { { text = "Tiếp tục  ›", font_size = 21, primary = true, callback = self:unlocked(function() self:nextStep() end) } }
     if o.known then
@@ -481,8 +486,7 @@ function Journey:showMatch(step)
     end
     local sep = px(10)
     local cw = math.floor((self.card_w - sep) / 2)
-    local th = px(self.layout.tile)
-    local function tile(side, i)
+    local function tile(side, i, th)
         local w = side == "L" and mt.left[i] or mt.right[i]
         local done = side == "L" and mt.done_l[i] or (side == "R" and mt.done_r[i])
         local picked = mt.pick and mt.pick.side == side and mt.pick.i == i
@@ -490,7 +494,7 @@ function Journey:showMatch(step)
         local pad = px(8)
         local iw, ih = cw - 2 * (pad + border), th - 2 * (pad + border)
         local label = TextBoxWidget:new{ text = side == "L" and w or self.idx[w].card.vi, width = iw, alignment = "center",
-            face = side == "L" and C.serif(19, true) or Font:getFace("cfont", 17),
+            face = side == "L" and C.serif(18, true) or Font:getFace("cfont", 18),
             fgcolor = (done and not mt.complete) and GRAY or nil,
             bgcolor = done and Blitbuffer.COLOR_GRAY_E or nil } -- the tile's own fill
         local f = FrameContainer:new{ width = cw, height = th, bordersize = border, color = picked and Blitbuffer.COLOR_BLACK or EDGE, radius = px(12), padding = pad,
@@ -499,25 +503,35 @@ function Journey:showMatch(step)
         if done or mt.complete then return f end
         return Tap:new{ callback = self:unlocked(function() self:onTile(side, i) end), f }
     end
+    if r.flash and not mt.note then mt.note = r.flash[2] or r.flash[1] end -- the last answer's note, not lost
+    r.flash = nil
+    local function screen(th)
     local grid = VerticalGroup:new{ align = "left" }
     for i = 1, #mt.left do
         if i > 1 then table.insert(grid, VerticalSpan:new{ width = px(8) }) end
-        table.insert(grid, hgroup({ tile("L", i), HorizontalSpan:new{ width = sep }, tile("R", i) }, "top"))
+        table.insert(grid, hgroup({ tile("L", i, th), HorizontalSpan:new{ width = sep }, tile("R", i, th) }, "top"))
     end
-    if r.flash and not mt.note then mt.note = r.flash[2] or r.flash[1] end -- the last answer's note, not lost
-    local note = mt.note or " "
-    r.flash = nil
     local head = self:card({
         self:text("Ghép từ với nghĩa", 14, { bold = true, color = GRAY }),
         self:gap(4),
-        self:text(mt.complete and "Đọc lại các cặp một lượt rồi đi tiếp." or "Chạm nghĩa của từ đang tô đen (chạm từ khác để đổi).", 17,
+        self:text(mt.complete and "Đọc lại các cặp một lượt rồi đi tiếp." or "Chạm nghĩa của từ đang viền đậm (chạm từ khác để đổi).", 17,
             { color = mt.complete and nil or GRAY }),
-        self:gap(4),
-        self:text(note, 19, { bold = true }),
+        mt.note and self:gap(4) or nil,
+        mt.note and self:text(mt.note, 19, { bold = true }) or nil, -- no note yet: no empty line
     })
-    local bottom = mt.complete and self:buttons({ { text = "Tiếp tục  ›", font_size = 21, primary = true,
-        callback = self:unlocked(function() r.match = nil; self:nextStep() end) } }, 1, 64) or nil
-    self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), head, grid }, bottom)
+    if mt.complete then -- the tiles stay at the bottom, as the answers of every question (review 2/12); the button under them
+        grid = VerticalGroup:new{ align = "left", grid, VerticalSpan:new{ width = px(10) }, self:buttons({ { text = "Tiếp tục  ›",
+            primary = true, callback = self:unlocked(function() r.match = nil; self:nextStep() end) } }, 1, 64) }
+    end
+    return self:render(self:runTitle(), nil, function() self:quitRun() end, { self:progress(), head }, grid)
+    end
+    -- the tiles take the spare height (bigger to tap, no empty band, user 2/12), less a note's line kept for later: a
+    -- note appearing must not move the tiles
+    local base = px(self.layout.tile)
+    local free = screen(base)
+    local keep = mt.note and 0 or self:text("✓", 19, { bold = true }):getSize().h + px(4)
+    local extra = math.min(base, math.floor((free - keep) / #mt.left))
+    if extra > 0 then screen(base + extra) end
     self:lockTaps(mt.complete and 0.6 or 0.4) -- a double tap must not pair twice
 end
 
@@ -550,7 +564,7 @@ function Journey:onTile(side, i)
     else
         mt.mistakes = mt.mistakes + 1
         L.miss(self.st, lw)
-        mt.note = "✗  " .. lw .. " không có nghĩa là «" .. self.idx[rw].card.vi .. "»"
+        mt.note = "✗  " .. lw .. " không có nghĩa là “" .. self.idx[rw].card.vi .. "”"
         mt.pick = { side = "L", i = li } -- try that word again
     end
     self:showMatch(mt.step)
@@ -682,7 +696,11 @@ function Journey:showResult(o)
     rows[1].primary = true -- the next step is the main action
     for _, b in ipairs(rows) do b.callback = self:unlocked(b.callback) end -- the last answer's double tap lands here
     if #rows == 2 then rows = { rows[2], rows[1] } end -- side by side: the main action on the right (review 2/12)
-    while self:render(o.title, nil, function() self:showHome() end, cards, self:buttons(rows, #rows == 2 and 2 or 1, 60), "flashui") < 0 and #cards > 2 do
+    local function show() -- the result in the middle of the room above its buttons, as the explanations (review 2/12)
+        self.center = true
+        return self:render(o.title, nil, function() self:showHome() end, cards, self:buttons(rows, #rows == 2 and 2 or 1, 60), "flashui")
+    end
+    while show() < 0 and #cards > 2 do
         table.remove(cards) -- too many new achievements for one screen: the achievements screen lists them all anyway
     end
     self:lockTaps(0.8)

@@ -3,6 +3,8 @@
 -- short refights (L.GRAMMAR_GAPS). The patterns and questions are in vq_grammar.lua (build_grammar.py).
 local C = require("vq_ui_common")
 local Blitbuffer = C.Blitbuffer
+local CenterContainer = C.CenterContainer
+local Geom = C.Geom
 local ConfirmBox = C.ConfirmBox
 local FrameContainer = C.FrameContainer
 local HorizontalGroup = C.HorizontalGroup
@@ -254,11 +256,17 @@ function Journey:fightQuestion(step)
     local label = f.challenge and string.format("Thử thách %d/%d  ·  %s  ·  %s", f.i, #f.steps, src.level and "Mở rộng" or "Ôn mẫu câu", kind_label(src.kind))
         or step.warm and string.format("%s %d/%d  ·  sai không mất tim", step.more and "Luyện thêm" or "Khởi động", same_at, same_n)
         or string.format("%s  ·  câu %d/%d", kind_label(src.kind), f.i - warm_n, #f.steps - warm_n)
-    local hint = self:chip("Gợi ý: nghĩa câu  ›", 15, { tall = true })
-    local head = HorizontalGroup:new{ align = "center",
-        self:text(label, 15, { color = GRAY, width = self.inner_w - hint:getSize().w }),
-        Tap:new{ callback = function() if not self.answer_lock then self:fightHint(src) end end, hint },
-    }
+    local head
+    if f.hinted then -- the hint is shown in the card, under the sentence: nothing covers the question (review 2/12)
+        head = self:text(label .. "  ·  đã xem gợi ý", 15, { color = GRAY })
+    else
+        local hint = self:chip("Gợi ý: nghĩa câu  ›", 15, { tall = true })
+        head = HorizontalGroup:new{ align = "center",
+            self:text(label, 15, { color = GRAY, width = self.inner_w - hint:getSize().w }),
+            Tap:new{ callback = function() if not self.answer_lock then self:fightHint(step) end end, -- a 48-high tap area
+                CenterContainer:new{ dimen = Geom:new{ w = hint:getSize().w, h = math.max(px(48), hint:getSize().h) }, hint } },
+        }
+    end
     local size = #src.q > 260 and 18 or (#src.q > 170 and 21 or (#src.q > 110 and 24 or 26))
     local text = src.kind == "TÌM LỖI SAI" and self:rich((src.q:gsub("_(.-)_", "*%1*")), size, nil, { serif = true })
         or self:text(src.q, size, { serif = true })
@@ -278,19 +286,20 @@ function Journey:fightQuestion(step)
     self.spring_after = 1 -- the spare height under the boss: the question stays by its answers (review 2/12)
     self:render(f.challenge and "Thử thách ngày" or step.warm and "Khởi động" or "Đánh boss mẫu câu", f.p.name, function() self:quitFight() end, {
         self:card({ self:picture(nil, math.floor(bw * pic), nil, nil, nil, nil, nil,
-            not step.warm and self:bossHud(f.hp, f.hp_max, f.hearts, L.HEARTS) or nil, f.p.boss) }, { pad = 0, bare = true }), -- the square art on the page, no frame around blank sides
-        self:card(flash and { self:note(flash, tap), self:gap(8), head, self:gap(10), text } or { head, self:gap(10), text }),
+            not step.warm and self:bossHud(f.hp, f.hp_max, f.hearts, L.HEARTS) or nil, f.p.boss) }, { pad = 0 }), -- a framed card as the word boss's: the HUD in its corners (review 2/12: one boss layout)
+        self:card(flash and { self:note(flash, tap), self:gap(8), head, self:gap(10), text } or { head, self:gap(10), text,
+            f.hinted and self:gap(8) or nil, f.hinted and self:text("Nghĩa: " .. (src.dich ~= "" and src.dich or "(câu này chưa có bản dịch)"),
+                17, { color = GRAY }) or nil }),
     }, self:buttons(rows, per_row, per_row == 1 and 64 or 78))
     self:lockTaps()
 end
 
--- GỢI Ý: the sentence's meaning (the right option hidden); a right answer after it still hits, but the fight's 3 stars
--- need no hint.
-function Journey:fightHint(src)
+-- GỢI Ý: the sentence's meaning (the right option hidden), shown in the question's card; a right answer after it still
+-- hits, but the fight's 3 stars need no hint.
+function Journey:fightHint(step)
     local f = self.fight
     if not f.hinted then f.hinted, f.hints = true, f.hints + 1 end
-    UIManager:show(InfoMessage:new{ text = "Nghĩa của câu:\n" .. (src.dich ~= "" and src.dich or "(câu này chưa có bản dịch)")
-        .. "\n\n(Đã xem gợi ý: đúng vẫn đánh trúng boss, nhưng trận này không còn 3 sao.)" })
+    self:fightQuestion(step)
 end
 
 function Journey:onFight(step, choice)
@@ -309,7 +318,7 @@ function Journey:onFight(step, choice)
     if right then
         f.hp = f.hp - 1
         local why = q.src.why ~= "" and q.src.why or nil
-        local head = "✓ Câu trước đúng  ·  boss −1"
+        local head = "✓ Câu trước đúng" -- the HUD shows the boss −1: room for the rule, whole
         f.flash = why and { head .. "  ·  " .. why, head } or { head }
         f.last = q.src
         return self:nextFight()
@@ -341,7 +350,7 @@ function Journey:buildQuestion(step)
         self:text(b.vi, 21, { bold = true }),
         self:gap(12), -- takes the spare height (render: self.stretch), so the slot sits right above the chips (review 6)
         FrameContainer:new{ bordersize = 0, radius = px(10), padding = px(12), background = Blitbuffer.COLOR_GRAY_E,
-            self:text(#built > 0 and table.concat(built, " ") or "Chạm các cụm bên dưới theo đúng thứ tự…", 21,
+            self:text(#built > 0 and table.concat(built, " ") or "Chạm các cụm bên dưới theo đúng thứ tự", 21,
                 { width = w, color = #built == 0 and GRAY or nil, serif = #built > 0, bg = Blitbuffer.COLOR_GRAY_E }) },
     }
     local rows = {}
@@ -356,10 +365,16 @@ function Journey:buildQuestion(step)
         self:buttons({ { text = "‹  Bỏ cụm cuối", font_size = 18, enabled = #step.placed > 0,
             callback = self:unlocked(function() table.remove(step.placed); self:buildQuestion(step) end) } }, 1, 52),
     })
-    self.stretch = body[5]
-    self:render("Khởi động", f.p.name, function() self:quitFight() end, { -- Xếp câu: the sentence only, no picture (review 2/12)
-        self:card(body),
-    }, bottom)
+    -- the answer slot right under the sentence; the card sits on the chunks, the spare height above it (review 2/12)
+    -- Xếp câu: the sentence only, no picture; its card sits on the chunks (part of the bottom), the spare height above it
+    local bw = self.card_w - 2 * Size.border.thin -- the boss on top, as every fight question (review 2/12: no empty half);
+    local function show(share) -- a long sentence with many chunks: a smaller boss, or none
+        return self:render("Khởi động", f.p.name, function() self:quitFight() end,
+            share > 0 and { self:card({ self:picture(nil, math.floor(bw * self.layout.pic * share), nil, nil, nil, nil, nil, nil, f.p.boss) },
+                { pad = 0 }) } or {},
+            C.vgroup({ self:card(body), self:gap(8), bottom }), nil) -- the sentence's card on the chunks, nothing between them
+    end
+    if show(1) < 0 and show(0.6) < 0 then show(0) end
     self:lockTaps(0.3)
 end
 
@@ -376,18 +391,19 @@ function Journey:onBuild(step, k)
     st.xp = st.xp + (ok and L.XP.right or L.XP.wrong)
     if not ok then f.warm_miss = (f.warm_miss or 0) + 1 end
     self:saveSoon()
+    self.center = true
     self:render("Khởi động", f.p.name, function() self:quitFight() end, {
         self:card({
             self:verdict(ok and "✓  Đúng rồi!" or "✗  Chưa đúng  ·  xếp câu không mất tim", not ok and ("Câu của bạn: " .. mine) or nil),
             self:gap(12), self:rule(), self:gap(12),
             self:text("Câu đúng", 13, { bold = true, color = GRAY }), self:gap(2),
-            self:text(b.en, 21, { bold = true, serif = true }),
+            self:text(b.en, 22, { bold = true, serif = true }), -- the sentence to keep, as big as a question's
             self:gap(4),
             self:text(b.vi, 16, { color = GRAY }),
             self:gap(12),
             self:sections(b.explain or "", 17),
         }),
-    }, self:buttons({ { text = "Tiếp tục  ›", font_size = 20, primary = true, callback = self:unlocked(function() self:nextFight() end) } }, 1, 60))
+    }, self:buttons({ { text = "Tiếp tục  ›", primary = true, callback = self:unlocked(function() self:nextFight() end) } }, 1, 60))
     self:lockTaps()
 end
 
@@ -405,20 +421,24 @@ function Journey:fightExplain(step, choice, verdict)
     local more = #rest > 0 and table.concat(rest, "\n")
     local ok = choice == q.answer
     self.pending_lookup = (src.q or "") .. " " .. table.concat(src.options or {}, " ") -- hold: look up its words
-    self:render(self.fight.challenge and "Thử thách ngày" or step.warm and "Khởi động" or "Đánh boss mẫu câu", self.fight.p.name,
-        function() self:quitFight() end, {
-            self:card({
-                self:verdict((ok and "✓  " or "✗  ") .. verdict, not ok and ("Bạn chọn: " .. q.options[choice] .. "   ·   Đáp án: " .. right) or nil),
-                self:gap(12), self:rule(), self:gap(12),
-                self:rich(recap, 19, nil, { serif = true }),
-                self:gap(12),
-                self:sections(src.explain .. (#others > 0 and ("\n" .. table.concat(others, "\n")) or ""), 17),
-            }),
-        }, self:buttons({
-            { text = "Mẹo & ví dụ", font_size = 19, callback = self:unlocked(function()
-                UIManager:show(InfoMessage:new{ text = more or "Câu này không có mẹo thêm." }) end) },
-            { text = "Tiếp tục  ›", font_size = 20, primary = true, callback = self:unlocked(function() self:nextFight() end) },
-        }, 2, 60))
+    local go = { text = "Tiếp tục  ›", primary = true, callback = self:unlocked(function() self:nextFight() end) }
+    local function screen(inline) -- inline: the tips and examples in the card, when they fit (no empty half screen, review 2/12)
+        local body = {
+            self:verdict((ok and "✓  " or "✗  ") .. verdict, not ok and ("Bạn chọn: " .. q.options[choice] .. "   ·   Đáp án: " .. right) or nil),
+            self:gap(12), self:rule(), self:gap(12),
+            self:rich(recap, 22, nil, { serif = true }),
+            self:gap(12),
+            self:sections(src.explain .. (#others > 0 and ("\n" .. table.concat(others, "\n")) or ""), 17),
+        }
+        if inline then table.insert(body, self:gap(10)); table.insert(body, self:sections(more, 17)) end
+        self.center = true
+        return self:render(self.fight.challenge and "Thử thách ngày" or step.warm and "Khởi động" or "Đánh boss mẫu câu", self.fight.p.name,
+            function() self:quitFight() end, { self:card(body) }, self:buttons((inline or not more) and { go } or {
+                { text = "Mẹo & ví dụ", callback = self:unlocked(function() UIManager:show(InfoMessage:new{ text = more }) end) },
+                go,
+            }, (inline or not more) and 1 or 2, 60)) -- no tips: no button that only says so
+    end
+    if not (more and screen(true) >= 0) then screen(false) end
     self:lockTaps()
 end
 
@@ -444,8 +464,9 @@ function Journey:finishFight(won)
         note = "Hết tim! Đọc lại bài học, nhất là phần công thức, rồi đánh lại nhé."
     end
     local bw = self.card_w - 2 * Size.border.thin
+    local function screen(ph) -- ph: the boss picture's height (the spare height goes to it, review 2/12)
     local cards = {
-        self:pictureCard(self:picture(nil, math.floor(bw * 0.3), nil, nil, nil, nil, nil, nil, p.boss),
+        self:pictureCard(self:picture(nil, ph, nil, nil, nil, nil, nil, nil, p.boss),
             won and ("Thắng boss!  " .. stars(got)) or "Chưa thắng boss", p.name .. "  ·  Boss: " .. p.boss_name),
         self:stats({ { string.format("%d/%d", f.right, f.total), won and "câu đúng" or "câu đúng · hết tim" }, { "+" .. thousands(st.xp - f.xp0), "điểm" },
             { tostring((Streak.current())), "ngày liên tiếp" } }),
@@ -457,14 +478,18 @@ function Journey:finishFight(won)
     end
     local rows = won and {
         { text = "Về trang chính", font_size = 19, callback = function() self:showHome() end },
-        { text = "Mẫu câu khác  ›", font_size = 20, primary = true, callback = function() self:showPatterns() end }, -- the next step leads
+        { text = "Mẫu câu khác  ›", font_size = 19, primary = true, callback = function() self:showPatterns() end }, -- the next step leads
     } or {
         { text = "Về trang chính", font_size = 19, callback = function() self:showHome() end },
-        { text = "Đọc lại bài học  ›", font_size = 20, primary = true, callback = function() self:showLesson(p, (s.stars or 0) > 0) end },
+        { text = "Đọc lại bài học  ›", font_size = 19, primary = true, callback = function() self:showLesson(p, (s.stars or 0) > 0) end },
     }
     for _, b in ipairs(rows) do b.callback = self:unlocked(b.callback) end
-    self:render(won and "Thắng trận mẫu câu" or "Thua trận mẫu câu", nil, function() self:showHome() end, cards,
+    return self:render(won and "Thắng trận mẫu câu" or "Thua trận mẫu câu", nil, function() self:showHome() end, cards,
         self:buttons(rows, 2, 60), "flashui")
+    end
+    local ph = math.floor(bw * 0.3)
+    local free = screen(ph)
+    if free > 0 then screen(ph + math.min(free, math.floor(bw * 0.3))) end
     self:lockTaps(0.8)
 end
 
@@ -480,8 +505,9 @@ function Journey:finishChallenge()
     local bw = self.card_w - 2 * Size.border.thin
     local note = (first and "Xong nhiệm vụ Thử thách ngày! " or "")
         .. (f.right == f.total and "Đúng hết, giỏi lắm!" or "Câu sai đã có giải thích; mai có 5 câu mới.")
+    local function screen(ph) -- ph: the boss picture's height (the spare height goes to it, review 2/12)
     local cards = {
-        self:pictureCard(self:picture(nil, math.floor(bw * 0.3), nil, nil, nil, nil, nil, nil, f.p.boss),
+        self:pictureCard(self:picture(nil, ph, nil, nil, nil, nil, nil, nil, f.p.boss),
             f.right == f.total and "Đúng hết!" or string.format("Đúng %d/%d câu", f.right, f.total), f.p.name),
         self:stats({ { string.format("%d/%d", f.right, f.total), "câu đúng" }, { "+" .. thousands(st.xp - f.xp0), "điểm" },
             { tostring((Streak.current())), "ngày liên tiếp" } }),
@@ -493,9 +519,13 @@ function Journey:finishChallenge()
     end
     local rows = {
         { text = "Thêm 5 câu nữa", font_size = 19, callback = function() self:startChallenge() end },
-        { text = "Về trang chính  ›", font_size = 20, primary = true, callback = function() self:showHome() end },
+        { text = "Về trang chính  ›", font_size = 19, primary = true, callback = function() self:showHome() end },
     }
     for _, b in ipairs(rows) do b.callback = self:unlocked(b.callback) end
-    self:render("Thử thách ngày", f.level and ("Trình độ " .. f.level) or nil, function() self:showHome() end, cards, self:buttons(rows, 2, 60), "flashui")
+    return self:render("Thử thách ngày", f.level and ("Trình độ " .. f.level) or nil, function() self:showHome() end, cards, self:buttons(rows, 2, 60), "flashui")
+    end
+    local ph = math.floor(bw * 0.3)
+    local free = screen(ph)
+    if free > 0 then screen(ph + math.min(free, math.floor(bw * 0.3))) end
     self:lockTaps(0.8)
 end

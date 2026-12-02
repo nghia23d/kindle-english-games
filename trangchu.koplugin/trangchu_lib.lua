@@ -141,7 +141,7 @@ function M.game_status(st, t)
 end
 
 function M.game_line(gs)
-    if not gs or gs.total == 0 then return "Mỗi ngày 10 từ mới, ôn tập đều, đánh boss mẫu câu." end
+    if not gs or gs.total == 0 then return "Mỗi ngày 10 từ mới và ôn từ cũ." end -- one line: the streak goes under it
     if gs.done or (gs.learned >= gs.goal and gs.due == 0) then
         return string.format("Xong mục tiêu hôm nay  ·  đã học %d từ", gs.total)
     end
@@ -151,6 +151,16 @@ function M.game_line(gs)
 end
 
 ---- what KOReader knows about a book ---------------------------------------------------------------------------
+-- A book's description as plain text: its HTML tags and common entities gone, the first 80 words at most (only a few
+-- lines are shown), nil when empty.
+function M.plain(html)
+    local t = html:gsub("<[^>]+>", " "):gsub("&nbsp;", " "):gsub("&amp;", "&"):gsub("&quot;", '"'):gsub("&#39;", "'")
+        :gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("%s+", " ")
+    local words = {}
+    for w in t:gmatch("%S+") do words[#words + 1] = w; if #words >= 80 then break end end
+    return #words > 0 and table.concat(words, " ") or nil
+end
+
 -- coverbrowser's database of titles, authors and covers (only when that plugin is enabled).
 function M.bim()
     if M._bim == nil then
@@ -173,6 +183,7 @@ function M.book(path, with_cover)
             if with_cover and bi.has_cover and not bi.ignore_cover then b.cover = bi.cover_bb end
             b.known = bi.cover_fetched == "Y"
             b.bi = bi
+            if type(bi.description) == "string" then b.description = M.plain(bi.description) end
         end
     end
     local ok, BL = pcall(require, "ui/widget/booklist")
