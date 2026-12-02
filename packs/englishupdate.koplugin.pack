@@ -1,6 +1,6 @@
 local _ = require("gettext")
 return {
-    fullname = _("Cập nhật game tiếng Anh"),
+    fullname = _("Cập nhật phần mềm"),
     description = _([[Updates English Boss and Hành Trình Từ Vựng over Wi-Fi from GitHub.]]),
 }
 -- Update logic without UI (tested on the Mac with a fake HTTP layer, see test_update.lua).
@@ -273,7 +273,8 @@ end
 
 return U
 --[[--
-Cập nhật game tiếng Anh: updates English Boss, Hành Trình Từ Vựng and itself over Wi-Fi from GitHub.
+Cập nhật phần mềm: updates the English game, the Trang chủ home screen and itself over Wi-Fi from GitHub (not the
+Kindle firmware, which stays blocked).
 Only files whose md5 differs from the installed manifest are downloaded, each one is checked (size + md5) in a
 staging folder, and nothing is replaced unless every file arrived. See englishupdate_core.lua.
 @module koplugin.EnglishUpdate
@@ -296,7 +297,7 @@ end
 
 function EnglishUpdate:addToMainMenu(menu_items)
     menu_items.englishupdate = {
-        text = "Cập nhật game tiếng Anh",
+        text = "Cập nhật phần mềm",
         sorting_hint = "tools",
         callback = function() self:check() end,
     }
@@ -318,14 +319,14 @@ function EnglishUpdate:check()
         UIManager:forceRePaint()
         local manifest, err, stale = up:fetchManifest()
         UIManager:close(busy)
-        if not manifest and stale then return say("Game đã là bản mới nhất.", 3) end -- only older copies were found
+        if not manifest and stale then return say("Phần mềm đã là bản mới nhất.", 3) end -- only older copies were found
         if not manifest then
             return say("Chưa kiểm tra được bản mới. Hãy xem lại Wi‑Fi rồi thử lại.\n\n(" .. tostring(err) .. ")")
         end
         local todo, bytes = up:changes(manifest)
         if #todo == 0 then
             up:saveInstalled(manifest)
-            return say("Game đã là bản mới nhất (" .. tostring(manifest.version) .. ").", 3)
+            return say("Phần mềm đã là bản mới nhất (" .. tostring(manifest.version) .. ").", 3)
         end
         local size = bytes < 1048576 and string.format("%d KB", math.ceil(bytes / 1024)) -- small fixes showed "0.0 MB"
             or string.format("%.1f MB", bytes / 1048576)
@@ -368,7 +369,7 @@ function EnglishUpdate:install(up, manifest, todo)
     end)
     UIManager:close(busy)
     if not ok then
-        return say("Cập nhật chưa thành công, game vẫn giữ bản cũ.\n\n" .. tostring(err))
+        return say("Cập nhật chưa thành công, phần mềm vẫn giữ bản cũ.\n\n" .. tostring(err))
     end
     UIManager:askForRestart("Đã cập nhật xong! Khởi động lại KOReader để dùng bản mới.")
 end

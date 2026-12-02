@@ -21,12 +21,12 @@ Mỗi câu hỏi có đúng một đáp án hợp lý. Đáp án sai cùng chủ
 ## Các plugin khác
 
 - **Trang chủ** (`trangchu.koplugin`): màn hình chính gọn đẹp cho KOReader, gồm sách đang đọc, thư viện và lối vào game.
-- **Cập nhật game tiếng Anh** (`englishupdate.koplugin`): Kindle tự tải bản mới từ kho này qua Wi-Fi, chỉ tải các tệp đã đổi.
+- **Cập nhật phần mềm** (`englishupdate.koplugin`): Kindle tự tải bản mới của game, Trang chủ và chính nó từ kho này qua Wi-Fi, chỉ tải các tệp đã đổi. (Không phải firmware Kindle: firmware vẫn được chặn.)
   Mỗi bản đều có chữ ký, và Kindle chỉ cài bản có chữ ký đúng.
 
 ## Cập nhật trên Kindle
 
-Vào Trang chủ → Thêm → Cập nhật game, hoặc KOReader → Công cụ → Cập nhật game tiếng Anh, rồi khởi động lại KOReader.
+Vào Trang chủ → Thêm → Cập nhật phần mềm, hoặc KOReader → Công cụ → Cập nhật phần mềm, rồi khởi động lại KOReader.
 Sau mỗi lần phát hành, nên đợi khoảng 5 phút rồi mới cập nhật.
 
 Các tệp ở đây được tạo tự động mỗi lần phát hành, đừng sửa tay.

@@ -511,7 +511,7 @@ function More:onTapOutside() UIManager:close(self, "ui"); return true end
 function Home:showMore()
     local items = { { "folder", "Thư mục sách", function() self:onClose() end, "more:folder" },
         { "history", "Lịch sử đọc", function() self:showHistory() end, "more:history" } }
-    if self.updater then items[#items + 1] = { "update", "Cập nhật game", function() self:checkUpdate() end, "more:update" } end
+    if self.updater then items[#items + 1] = { "update", "Cập nhật phần mềm", function() self:checkUpdate() end, "more:update" } end
     items[#items + 1] = { "settings", "Cài đặt KOReader", function() self:showMenu() end, "more:settings" }
     local w = px(230)
     local menu = FrameContainer:new{ bordersize = Size.border.thin, color = Blitbuffer.COLOR_GRAY_5, radius = Size.radius.window, padding = px(8),
