@@ -558,10 +558,16 @@ function More:onTapOutside()
 end
 
 function Home:showMore()
-    local items = { { "folder", "Thư mục sách", function() self:onClose() end, "more:folder" },
-        { "history", "Lịch sử đọc", function() self:showHistory() end, "more:history" } }
+    local items = {}
+    if Device.hasFrontlight and Device:hasFrontlight() then -- the light without leaving the home (the user, 2/12)
+        local warm = Device.hasNaturalLight and Device:hasNaturalLight()
+        items[1] = { "light", warm and "Độ sáng & ánh sáng ấm" or "Độ sáng", function() self:showLight() end, "more:light" }
+    end
+    items[#items + 1] = { "night", Screen.night_mode and "Tắt chế độ tối" or "Bật chế độ tối", function() self:toggleNight() end, "more:night" }
+    items[#items + 1] = { "history", "Lịch sử đọc", function() self:showHistory() end, "more:history" }
     if self.updater then items[#items + 1] = { "update", "Cập nhật phần mềm", function() self:checkUpdate() end, "more:update" } end
     items[#items + 1] = { "settings", "Cài đặt KOReader", function() self:showMenu() end, "more:settings" }
+    items[#items + 1] = { "folder", "Thư mục sách (KOReader)", function() self:onClose() end, "more:folder" } -- last: the one that leaves
     local w = self.cw -- a sheet as wide as the page, over the bar (review 2/12)
     local menu = FrameContainer:new{ bordersize = Size.border.thin, color = OUTLINE, radius = px(12), padding = px(8), -- as the cards (review 8)
         background = WHITE, VerticalGroup:new{ align = "left" } }
@@ -573,6 +579,7 @@ function Home:showMore()
         menu[1][#menu[1] + 1] = Tap:new{ name = it[4], callback = function()
             self.more_active = nil
             UIManager:close(popup, "ui")
+            self:render() -- the bar shows the real tab again, under what opens now
             local ok = pcall(it[3])
             if not ok then self:onClose() end -- whatever goes wrong, the way out still works
         end,
@@ -623,6 +630,10 @@ end
 
 function Home:onSwipe(_, ges)
     local d = ges and ges.direction
+    if d == "south" and ges.pos and ges.pos.y < self.h * 0.15 then -- from the top edge down: the light, as on the Kindle (user 2/12)
+        self:showLight()
+        return true
+    end
     if self.tab ~= "library" or (d ~= "west" and d ~= "east") then return false end
     local pages = math.max(1, math.ceil(#self:list() / self.per_page))
     local p = self.page + (d == "west" and 1 or -1)
@@ -663,16 +674,35 @@ function Home:openGame()
     if not pcall(g.onVocabQuestOpen, g) then say("Chưa mở được game, thử lại nhé.") end
 end
 
+-- KOReader's history and menu open over the home: closing them comes back here, not to the file browser (the user,
+-- 2/12: "đá ra ngoài hết"). A book picked from the history opens as from the home (onShowingReader closes it).
 function Home:showHistory()
-    self:onClose()
     local f = fm()
     if f and f.history and f.history.onShowHist then pcall(f.history.onShowHist, f.history) end
 end
 
 function Home:showMenu()
-    self:onClose()
     local f = fm()
     if f and f.menu and f.menu.onShowMenu then pcall(f.menu.onShowMenu, f.menu) end
+end
+
+-- KOReader's night mode, as its own menu does it (DeviceListener: the screen inverted, the setting kept), then the home
+-- drawn again for it (its game picture has a night copy).
+function Home:toggleNight()
+    local ok, Event = pcall(require, "ui/event")
+    if not (ok and pcall(function() UIManager:broadcastEvent(Event:new("ToggleNightMode")) end)) then
+        return say("Chưa đổi được chế độ tối.")
+    end
+    self:render()
+    UIManager:setDirty("all", "full")
+end
+
+-- KOReader's light dialog (brightness, and warmth on the Paperwhite 5) over the home.
+function Home:showLight()
+    local ok, FL = pcall(require, "ui/widget/frontlightwidget")
+    if ok and FL and pcall(function() UIManager:show(FL:new{}) end) then return end
+    local oke, Event = pcall(require, "ui/event") -- older KOReader: the device listener shows it
+    if not (oke and pcall(function() UIManager:broadcastEvent(Event:new("ShowFlDialog")) end)) then say("Chưa mở được chỉnh độ sáng.") end
 end
 
 function Home:checkUpdate()

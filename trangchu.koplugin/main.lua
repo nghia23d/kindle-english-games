@@ -1,8 +1,9 @@
 --[[--
 Trang chủ: a calm home screen for KOReader. Today's English study (one tap into Hành Trình Tiếng Anh), the book being
 read, the books as a cover grid, and a small bar to the file browser, the history, the game update and the menu.
-It opens over the file browser when KOReader starts and after a book is closed (the setting can turn that off), from
-the menu (Trang chủ) and from a gesture (Dispatcher action "Trang chủ"). It only reads files, never changes them.
+It opens over the file browser when KOReader starts (the setting can turn that off) and always after a book is closed,
+from the menu (Trang chủ; in a book also "Về Trang chủ" in its first tab) and from a gesture (Dispatcher action
+"Trang chủ"). It only reads files, never changes them.
 @module koplugin.TrangChu
 --]]--
 local Dispatcher = require("dispatcher")
@@ -31,7 +32,7 @@ function TrangChu:init()
         from_reader = true
         return
     end
-    if wanted or (on_start() and (not shown_once or from_reader)) then
+    if wanted or from_reader or (on_start() and not shown_once) then -- after a book: always back here (the user, 2/12)
         shown_once, from_reader, wanted = true, false, false
         UIManager:nextTick(function() self:onTrangChuOpen() end) -- after the file browser is on screen
     end
@@ -43,6 +44,13 @@ function TrangChu:addToMainMenu(menu_items)
         sorting_hint = "main",
         callback = function() self:onTrangChuOpen() end,
     }
+    if self.ui.document then -- in a book, also in the first tab, where it is found (the user, 2/12: no way back)
+        menu_items.trangchu_back = {
+            text = "Về Trang chủ",
+            sorting_hint = "navigation",
+            callback = function() self:onTrangChuOpen() end,
+        }
+    end
     if not self.ui.document then
         menu_items.trangchu_on_start = {
             text = "Mở Trang chủ khi vào KOReader",
@@ -51,6 +59,19 @@ function TrangChu:addToMainMenu(menu_items)
             callback = function() G_reader_settings:saveSetting("trangchu_on_start", not on_start()) end,
         }
     end
+end
+
+-- A book closing: if the file browser is back a moment later without the home (whatever path KOReader took), the home
+-- comes up. Not when KOReader quits or another book opens: then there is no file browser.
+function TrangChu:onCloseWidget()
+    if not self.ui.document then return end
+    local path = self.path
+    UIManager:scheduleIn(0.5, function()
+        local FM, RUI = package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"]
+        if not (FM and FM.instance) or (RUI and RUI.instance) or (open_home and not open_home.closed) then return end
+        local ok, home = pcall(Home.new, Home, { path = path })
+        if ok and home then open_home = home; UIManager:show(home, "full") end
+    end)
 end
 
 function TrangChu:onTrangChuOpen()
