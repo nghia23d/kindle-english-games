@@ -69,7 +69,7 @@ function Journey:init()
         if not self.idx[w] or type(s) ~= "table" or type(s.b) ~= "number" or type(s.d) ~= "number" then
             self.st.dropped[w], self.st.words[w] = s, nil
         else
-            s.b, s.n, s.x = math.max(1, math.min(s.b, #L.INTERVALS)), s.n or 0, s.x or 0
+            s.b, s.n, s.x = math.max(1, math.min(math.floor(s.b), #L.INTERVALS)), tonumber(s.n) or 0, tonumber(s.x) or 0
         end
     end
     self:showHome()

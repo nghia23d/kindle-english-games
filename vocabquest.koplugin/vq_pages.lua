@@ -150,7 +150,7 @@ function Journey:showNotebook(page, tab)
         for i = (pg - 1) * per + 1, math.min(#list, pg * per) do
             local e = list[i]
             local right = tab == "weak" and string.format("sai %d lần", e.s.x)
-                or e.s.b >= L.MASTERED and "✓ đã thuộc" or string.format("nhớ %d/%d", e.s.b, #L.INTERVALS)
+                or e.s.b >= L.MASTERED and "✓ đã thuộc" or string.format("nhớ %d/%d", e.s.b, L.MASTERED)
             local pos = C.POS_VI[e.c.pos] or e.c.pos -- danh từ, động từ…: which kind of word it is, at a glance
             table.insert(rows, { title = e.c.w, text = e.c.w, sub = pos and (pos .. "  ·  " .. e.c.vi) or e.c.vi, right = right,
                 callback = function() self:showCard(e.c, { notebook = { page = pg, tab = tab } }) end })

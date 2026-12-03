@@ -293,6 +293,8 @@ function Journey:onAnswer(q, choice)
         L.guess(st, right)
         r.guesses, r.guessed = r.guesses + 1, r.guessed + (right and 1 or 0)
         if L.learn(st, q.card.w, today) then r.learned = r.learned + 1 end
+        r.easy = r.easy or {}
+        r.easy[q.card.w] = right or nil
         self:saveSoon()
         return self:showCard(q.card, {
             verdict = right and string.format("✓  Đúng rồi!  +%d", L.XP.right) or "Từ mới  ·  ghi nhớ nhé",
@@ -305,6 +307,7 @@ function Journey:onAnswer(q, choice)
         r.here, r.here_right = r.here + 1, r.here_right + (right and 1 or 0)
         r.asked[q.card.w] = right
     end
+    if step.practice and right and r.easy and r.easy[q.card.w] then r.easy[q.card.w] = "practised" end
     if step.confirm then
         if right then L.know(st, q.card.w, today) end
         table.insert(right and r.confirmed or r.unconfirmed, q.card.w)
@@ -325,7 +328,7 @@ end
 
 -- "I knew this word already": its practice is dropped and one question at the end of the lesson confirms it (one
 -- guess may be luck): its second sentence, not seen yet, to fill in, recalled before the options show; right there, it
--- comes back in 4 days instead of tomorrow.
+-- comes back in about 3 days instead of tomorrow.
 function Journey:knowWord(c)
     local r = self.run
     for j = #r.steps, r.i + 1, -1 do
@@ -589,6 +592,10 @@ function Journey:finishLesson()
     local m = self.maps[r.map]
     st.sessions = (st.sessions or 0) + 1
     if r.kind == "retry" then st.retry = nil end
+    for w, v in pairs(r.easy or {}) do -- guessed and practised right, no slip in the matching either: known at once,
+        local s = st.words[w]          -- its first review in about 3 days (3/12)
+        if v == "practised" and s and s.x == 0 and s.b == 1 and s.d > today then L.know(st, w, today) end
+    end
     local ndue = #L.due(st, today)
     local goal = L.finish_day(st, today, L.totals(st) >= #self.all, ndue)
     local new_ach = self:achievementsNow()
@@ -612,7 +619,7 @@ function Journey:finishLesson()
             ratio = self:dayProgress() },
         achievements = new_ach, buttons = buttons,
         note = (#r.confirmed > 0 or #r.unconfirmed > 0) and ( -- the "Đã biết" words, confirmed at the end
-            (#r.confirmed > 0 and string.format("Đã xác nhận: %s (ôn lại sau 4 ngày). ", table.concat(r.confirmed, ", ")) or "")
+            (#r.confirmed > 0 and string.format("Đã xác nhận: %s (ôn lại sau khoảng 3 ngày). ", table.concat(r.confirmed, ", ")) or "")
             .. (#r.unconfirmed > 0 and string.format("Chưa chắc: %s (ôn lại ngày mai).", table.concat(r.unconfirmed, ", ")) or "")) or nil,
     })
 end
@@ -640,8 +647,8 @@ function Journey:finishTest()
     local nxt = self.maps[r.map + 1]
     local note
     if r.skip then
-        note = got > 0 and ("Vượt chặng! Từ bạn trả lời đúng sẽ ôn lại sau 4 ngày, từ trả lời sai thì ôn ngày mai."
-                .. (nxt and string.format(" Mở chặng %d: %s.", r.map + 1, nxt.topic.name) or ""))
+        note = got > 0 and ("Từ đúng ôn lại sau khoảng 3 ngày, từ sai ôn ngày mai." -- the title already says "Vượt chặng"
+                .. (nxt and string.format("\nMở chặng %d: %s.", r.map + 1, nxt.topic.name) or ""))
             or string.format("%sChưa vượt được (cần đúng %d/%d câu). Cứ học từng bài nhé!", hearts(r) <= 0 and "Hết tim! " or "",
                 L.need(r.own, L.SKIP_PASS), r.own)
     elseif got == 0 then

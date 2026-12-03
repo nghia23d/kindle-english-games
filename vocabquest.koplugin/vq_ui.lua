@@ -649,7 +649,7 @@ function Journey:testNode(ci, k)
         return
     end
     UIManager:show(ConfirmBox:new{
-        text = string.format("Đánh boss vượt chặng: %d câu, đúng %d câu là qua.\nTừ đúng ôn lại sau 4 ngày, từ sai ôn ngày mai.",
+        text = string.format("Đánh boss vượt chặng: %d câu, đúng %d câu là qua.\nTừ đúng ôn lại sau khoảng 3 ngày, từ sai ôn ngày mai.",
             n, L.need(n, L.SKIP_PASS)),
         ok_text = "Làm bài", cancel_text = "Để sau", ok_callback = function() self:startTest(ci, true) end,
     })

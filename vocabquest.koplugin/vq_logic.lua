@@ -7,8 +7,11 @@
 -- with their meanings, and due reviews are mixed in (spaced repetition, Leitner boxes).
 local L = {}
 
-L.INTERVALS = { 1, 3, 7, 14, 30 }    -- days until the next review, by box 1..5 (shorter since 1/12: "ôn nhiều hơn")
-L.MASTERED = 5                        -- box from which a word counts as mastered (it survived a 14-day wait)
+L.INTERVALS = { 1, 4, 10, 25, 60, 150 } -- each box's usual wait in days (the real one comes from FSRS, see L.remember):
+                                      -- the memory a word from before FSRS starts with, and the "overdue by its whole wait" jump
+L.RETAIN, L.MAX_WAIT = 0.92, 365      -- FSRS: review when the chance to recall falls to 92% (3/12: "đầy đủ, đừng giảm nhiều
+                                      -- quá"), and every word at least once a year
+L.MASTERED = 5                        -- box from which a word counts as mastered (it survived a 25-day wait)
 L.LESSON = 5                          -- new words per lesson
 L.MATCH = 4                           -- pairs in the matching game (fewer taps on e-ink)
 L.COMMON = 20                         -- words per "Từ thông dụng" chặng: about a day's goal, then its test
@@ -62,6 +65,23 @@ function L.migrate(st, maps, today)
                 if not st.words[c.w] then st.words[c.w] = { b = 1, d = today + L.INTERVALS[1], n = 0, x = 0, t = today } end
             end
         end
+    end
+    if not st.sched2 and today then -- FSRS (3/12/2026) for words learned before: their next review, spread, never sooner
+        local OLD = { 1, 3, 7, 14, 30 } -- the waits each due day was set with
+        local load = L.loads(st, today)
+        for _, s in pairs(st.words) do
+            local old = type(s) == "table" and OLD[s.b]
+            if old and s.b > 1 and type(s.d) == "number" and not s.lapse and not s.stab then
+                -- the day it was last reviewed: its due day less the wait (longer waits before 1/12: then the last answer)
+                s.r = math.min(s.d - old, type(s.l) == "number" and s.l or type(s.t) == "number" and s.t or s.d - old)
+                local iv = L.interval((L.memory(s, today)))
+                local d = math.max(s.d, L.spread(load, s.r + iv, iv, today))
+                local o, n = math.max(s.d, today), math.max(d, today)
+                if n ~= o then load[o], load[n] = load[o] - 1, (load[n] or 0) + 1 end
+                s.d = d
+            end
+        end
+        st.sched2 = true
     end
     if not st.ranks2 then
         for i = #OLD_RANKS, 1, -1 do
@@ -589,12 +609,13 @@ function L.question(card, kind, dest, all, rng, pick)
 end
 
 -- Review question kind by box: fill-the-blank for fresh words; then both directions (meaning of the English word,
--- English word for the meaning) and fill-the-blank; a self-rated recall card only in box 3, so a word never reaches
--- the long waits on its own say-so.
+-- English word for the meaning) and fill-the-blank. From box 3 on, every other review is the self-rated recall card
+-- (one tap, quick: 3/12 "ôn nhanh"); it never moves a word past box 4, so the long waits still need a real answer.
+-- real: no recall card (a word asked twice: its first answer moves it, so that one must be a real question).
 local KINDS = { "meaning", "cloze", "vi2en", "cloze2" }
-function L.review_kind(box, rng, last)
+function L.review_kind(box, rng, last, real)
     rng = rng or math.random
-    if box == 3 and rng(4) == 1 then return "recall" end
+    if box >= 3 and last ~= "recall" and not real then return "recall" end
     local kinds = {}
     for _, k in ipairs(KINDS) do -- box 1 skips the fill-the-blank its practice used
         if k ~= last and not (box <= 1 and k == "cloze") then kinds[#kinds + 1] = k end
@@ -621,14 +642,96 @@ function L.other_kind(kind)
 end
 
 ---- lessons ----------------------------------------------------------------------------------------------
+-- Words due by day, the overdue ones counted for today.
+function L.loads(st, today)
+    local load = {}
+    for _, s in pairs(st.words) do
+        if type(s) == "table" and type(s.d) == "number" then
+            local d = math.max(s.d, today)
+            load[d] = (load[d] or 0) + 1
+        end
+    end
+    return load
+end
+
+-- The due day for a wait of `days` ending on `want`, so words learned or reviewed together don't all come back on one
+-- day (Anki's fuzz and load balance): from a 3-day wait on, up to a tenth earlier or later (at least a day), the day
+-- with the fewest words due, the nearest to `want` on a tie. load: L.loads, kept up to date by the caller.
+function L.spread(load, want, days, today)
+    local f = days >= 3 and math.max(1, math.floor(days / 10 + 0.5)) or 0
+    local function n(d) return load[math.max(d, today)] or 0 end
+    local best = want
+    for k = 1, f do
+        if n(want - k) < n(best) then best = want - k end
+        if n(want + k) < n(best) then best = want + k end
+    end
+    return math.min(best, today + L.MAX_WAIT)
+end
+
+-- FSRS-4.5 (github.com/open-spaced-repetition, the scheduler Anki uses), default weights: each word has a stability (days
+-- until the chance to recall it falls to 90%) and a difficulty (1-10), updated by every graded review.
+local W = { 0.4872, 1.4003, 3.7145, 13.8206, 5.1618, 1.2298, 0.8975, 0.031, 1.6474, 0.1367, 1.0461, 2.1072, 0.0793,
+    0.3246, 1.587, 0.2272, 2.8755 }
+local function fw(i) return W[i + 1] end -- the weights are numbered from 0 in FSRS
+local FACTOR = 19 / 81
+L.GOOD_START = fw(2) -- a new word known at once: its first stability
+
+-- A word's memory: stability, difficulty, s.r (the day of its last graded review). A word from before FSRS starts from
+-- its box's usual wait, harder for every miss.
+function L.memory(s, today)
+    if type(s.stab) ~= "number" or s.stab <= 0 or type(s.diff) ~= "number" then -- also an odd (hand-edited) record
+        s.stab = L.INTERVALS[s.b] or 1
+        s.diff = math.min(10, fw(4) + 1.8 * (s.x or 0))
+    end
+    if type(s.r) ~= "number" then
+        s.r = type(s.l) == "number" and s.l or type(s.t) == "number" and s.t or type(s.d) == "number" and s.d - (L.INTERVALS[s.b] or 1) or today
+    end
+    return s.stab, s.diff
+end
+
+-- The highest box a memory may reach: box i + 1 once it lasts L.INTERVALS[i] days (so "đã thuộc", box 5, means a memory
+-- of 25+ days, not just many reviews of a word that keeps slipping).
+function L.level(stab)
+    local top = 1
+    for i = 1, #L.INTERVALS - 1 do if stab >= L.INTERVALS[i] then top = i + 1 end end
+    return top
+end
+
+-- Days until the chance to recall falls to L.RETAIN.
+function L.interval(stab)
+    return math.max(1, math.min(L.MAX_WAIT, math.floor(stab / FACTOR * (L.RETAIN ^ -2 - 1) + 0.5)))
+end
+
+-- A graded review: g = 1 forgot, 2 hard (a self-rated recall card), 3 good (a right answer).
+function L.remember(s, g, today)
+    local S, D = L.memory(s, today)
+    local R = (1 + FACTOR * math.max(0, today - s.r) / S) ^ -0.5
+    if g == 1 then
+        s.stab = math.min(S, fw(11) * D ^ -fw(12) * ((S + 1) ^ fw(13) - 1) * math.exp(fw(14) * (1 - R)))
+    else
+        local inc = math.exp(fw(8)) * (11 - D) * S ^ -fw(9) * (math.exp(fw(10) * (1 - R)) - 1)
+        s.stab = S * (1 + inc * (g == 2 and fw(15) or 1))
+    end
+    local dg = g == 2 and 3 or g -- the recall card is "hard" for its wait only: a word never missed doesn't grow harder
+    s.diff = math.min(10, math.max(1, fw(7) * fw(4) + (1 - fw(7)) * (D - fw(6) * (dg - 3))))
+    s.r = today
+end
+
+-- A word's next review after a right answer today: when FSRS expects it at L.RETAIN, spread.
+local function reschedule(st, s, today)
+    local iv = L.interval(s.stab)
+    s.d = L.spread(L.loads(st, today), today + iv, iv, today)
+end
+
 function L.due(st, today)
     local list = {}
     for w, s in pairs(st.words) do
         if s.d <= today then table.insert(list, w) end
     end
     table.sort(list, function(a, b) -- weakest words first: when time runs short, strong ones can wait a little
-        local x, y = st.words[a], st.words[b]
-        if x.b ~= y.b then return x.b < y.b end
+        local x, y = st.words[a], st.words[b] -- (all "đã thuộc" ones alike, so box 6 doesn't wait behind box 5 for ever)
+        local xb, yb = math.min(x.b, L.MASTERED), math.min(y.b, L.MASTERED)
+        if xb ~= yb then return xb < yb end
         if x.d ~= y.d then return x.d < y.d end
         return a < b
     end)
@@ -692,7 +795,7 @@ function L.lesson_plan(st, m, k, today, rng, idx)
         local w = reviews[r]
         if w then
             local s = st.words[w]
-            local kind = L.review_kind(s.b, rng, s.k)
+            local kind = L.review_kind(s.b, rng, s.k, s.x > 0) -- the quick card only for words never missed
             table.insert(steps, { type = "q", w = w, kind = kind, think = L.think(s.b, kind, rng) })
         end
     end
@@ -739,27 +842,55 @@ end
 
 -- The questions for a list of words: each once; a weak one (box 1-2 or missed before), and half of the others (all of
 -- them with twice), a second time in another kind at least 3 questions later; in a random order (the user, 1/12:
--- "cùng 1 từ 1-2 lần, random").
+-- "cùng 1 từ 1-2 lần, random"). A familiar word (box 3+, never missed) on its recall-card turn: once, that card.
 function L.asks(st, words, rng, twice)
     local steps, again = {}, {}
     for _, w in ipairs(words) do
         local s = st.words[w]
-        local kind = L.review_kind(s.b, rng, s.k)
+        local quick = not twice and s.b >= 3 and s.x == 0 and s.k ~= "recall" -- a familiar word's turn for the quick card
+        local two = not quick and (twice or s.b <= 2 or s.x > 0 or rng(2) == 1)
+        local kind = L.review_kind(s.b, rng, s.k, two)
         steps[#steps + 1] = { type = "q", w = w, kind = kind, think = L.think(s.b, kind, rng) }
-        if twice or s.b <= 2 or s.x > 0 or rng(2) == 1 then
-            local k2 = L.review_kind(s.b, rng, kind)
-            if k2 == "recall" or k2 == kind then k2 = L.other_kind(kind) end
+        if two then
+            local k2 = L.review_kind(s.b, rng, kind, true)
+            if k2 == kind then k2 = L.other_kind(kind) end
             again[#again + 1] = { type = "q", w = w, kind = k2, again = true }
         end
     end
-    shuffle(steps, rng)
-    for _, a in ipairs(again) do
-        local first = 1
-        for i, x in ipairs(steps) do if x.w == a.w then first = i end end
-        local from = math.min(#steps + 1, first + 3)
-        table.insert(steps, from + rng(#steps + 2 - from) - 1, a)
+    local has = {}
+    for _, a in ipairs(again) do has[a.w] = true end
+    local function order()
+        local out = {}
+        for i, x in ipairs(steps) do out[i] = x end
+        shuffle(out, rng)
+        for i = #out, math.max(1, #out - 1), -1 do -- the last two: words asked once, so each second time fits 3+ later
+            if has[out[i].w] then
+                for j = 1, #out - 2 do
+                    if not has[out[j].w] then out[i], out[j] = out[j], out[i]; break end
+                end
+            end
+        end
+        for _, a in ipairs(again) do
+            local first = 1
+            for i, x in ipairs(out) do if x.w == a.w then first = i end end
+            local from = math.min(#out + 1, first + 3)
+            table.insert(out, from + rng(#out + 2 - from) - 1, a)
+        end
+        return out
     end
-    return steps
+    local function spaced(out)
+        local at = {}
+        for i, x in ipairs(out) do
+            if not x.again then at[x.w] = i elseif i - at[x.w] < 3 then return false end
+        end
+        return true
+    end
+    local out = order()
+    for _ = 1, 30 do -- every word asked twice (Ôn từ hay quên): the last ones may have no room, another order then
+        if spaced(out) then break end
+        out = order()
+    end
+    return out
 end
 
 -- "Ôn các từ hay quên" (Sổ tay, 1/12): the words missed most and not yet mastered, each asked twice, at random.
@@ -841,12 +972,13 @@ function L.learn(st, w, today)
     return true
 end
 
--- "I knew this word already": it skips its practice and comes back in 4 days to confirm (then 12 days if right).
+-- "I knew this word already" (or a new word guessed and practised right): known at once, back in about 3 days.
 function L.know(st, w, today)
     local s = st.words[w]
     if s then
         s.b = math.max(s.b, 2)
-        s.d = today + L.INTERVALS[s.b]
+        s.stab, s.diff, s.r = L.GOOD_START, W[5], today
+        reschedule(st, s, today)
     end
 end
 
@@ -877,6 +1009,7 @@ function L.answer(st, w, correct, today, kind, think)
     local s = st.words[w]
     L.score(st, correct)
     if not s then return end
+    L.memory(s, today) -- before s.l changes: a word from before FSRS dates its last review from it
     s.n = s.n + 1
     s.k, s.l = kind, today -- the next review asks another way; a test skips words asked today
     if s.d <= today then
@@ -885,6 +1018,7 @@ function L.answer(st, w, correct, today, kind, think)
     end
     if correct then
         if s.d <= today then
+            L.remember(s, 3, today)
             if s.lapse then -- just relearned after a miss: the same box once more before moving on
                 s.lapse = nil
             else
@@ -892,11 +1026,12 @@ function L.answer(st, w, correct, today, kind, think)
                 local b = jump and math.max(s.b + 1, math.min(s.b + 2, 4)) or s.b + 1
                 local produced = think and (kind == "vi2en" or kind == "cloze" or kind == "cloze2")
                 if b >= L.MASTERED and not produced then b = s.b end -- "đã thuộc": the English word recalled first
-                s.b = math.min(b, #L.INTERVALS)
+                s.b = math.max(s.b, math.min(b, L.level(s.stab)))
             end
-            s.d = today + L.INTERVALS[s.b]
+            reschedule(st, s, today)
         end
     else -- forgotten: asked again tomorrow, two boxes down (a word known for months needn't start from scratch)
+        L.remember(s, 1, today)
         s.x = s.x + 1
         s.b = math.max(1, s.b - 2)
         s.d = today + 1
@@ -910,11 +1045,13 @@ function L.recall(st, w, remembered, today)
     local s = st.words[w]
     if not (s and remembered) then return L.answer(st, w, false, today, "recall") end
     L.score(st, true)
+    L.memory(s, today)
     s.n, s.k, s.l = s.n + 1, "recall", today
     if s.d <= today then
         today_rec(st, today).reviewed = today_rec(st, today).reviewed + 1
-        if s.lapse then s.lapse = nil else s.b = math.max(s.b, math.min(s.b + 1, 4)) end
-        s.d = today + L.INTERVALS[s.b]
+        L.remember(s, 2, today) -- on the learner's say-so: "hard", the wait grows a little
+        if s.lapse then s.lapse = nil else s.b = math.max(s.b, math.min(s.b + 1, 4, L.level(s.stab))) end
+        reschedule(st, s, today)
     end
 end
 
@@ -1007,15 +1144,21 @@ function L.test_questions(st, m, all, rng, idx, today, skip, pos)
 end
 
 -- A test taken to skip a chặng's lessons: at L.SKIP_PASS the chặng is passed. Its words answered right count as known
--- (box 2, back in 4 days); the ones answered wrong, and any not asked, come back tomorrow (box 1).
+-- (box 2, back in about 3 days); the ones answered wrong, and any not asked, come back tomorrow (box 1).
 -- asked: { [word] = true (right) | false (wrong) }. Returns the stars, or 0.
 function L.finish_skip(st, m, right, total, today, asked)
     if right < L.need(total, L.SKIP_PASS) then return 0 end
     asked = asked or {}
+    local load = L.loads(st, today)
     for _, c in ipairs(m.words) do
         if not st.words[c.w] then
             local b = asked[c.w] and 2 or 1
-            st.words[c.w] = { b = b, d = today + L.INTERVALS[b], n = 0, x = asked[c.w] == false and 1 or 0, t = today }
+            local s = { b = b, n = 0, x = asked[c.w] == false and 1 or 0, t = today }
+            if b == 2 then s.stab, s.diff, s.r = L.GOOD_START, W[5], today end
+            local iv = b == 2 and L.interval(s.stab) or 1
+            s.d = L.spread(load, today + iv, iv, today)
+            load[s.d] = (load[s.d] or 0) + 1
+            st.words[c.w] = s
         end
     end
     return (L.finish_test(st, m, right, total, L.SKIP_PASS))
